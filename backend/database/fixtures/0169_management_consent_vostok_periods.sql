@@ -253,6 +253,16 @@ BEGIN
           expected_case.case_name || ' periods were incorrect: ' || coalesce((candidate->'periods')::text, 'missing'));
       END IF;
 
+      IF candidate->>'status' IS DISTINCT FROM 'completed'
+        OR candidate #>> '{period_results,0,period_key}' IS DISTINCT FROM 'previous'
+        OR candidate #>> '{period_results,1,period_key}' IS DISTINCT FROM 'current'
+        OR jsonb_array_length(candidate->'period_results') IS DISTINCT FROM 2
+      THEN
+        failures := array_append(failures,
+          expected_case.case_name || ' report did not include both completed periods');
+        CONTINUE;
+      END IF;
+
       FOR result_row IN SELECT result
         FROM jsonb_array_elements(candidate->'period_results') AS item(result)
       LOOP
