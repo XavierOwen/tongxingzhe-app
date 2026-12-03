@@ -363,6 +363,16 @@ BEGIN
     INTO function_definition
   FROM pg_catalog.pg_proc AS procedure_row
   WHERE procedure_row.oid = executor;
+  IF to_regprocedure('app_private.build_management_original_region_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)') IS NOT NULL THEN
+    IF function_definition NOT ILIKE '%canonicalize_management_original_region_report_request_v1%'
+      OR function_definition NOT ILIKE '%build_management_original_region_contact_session_report_v1%'
+    THEN
+      RAISE EXCEPTION 'legacy original region executor is not routed to the shared builder';
+    END IF;
+    function_definition := function_definition || pg_get_functiondef(
+      'app_private.build_management_original_region_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)'::regprocedure
+    );
+  END IF;
 
   -- Original history must be exact source evidence.  A future edit must not
   -- silently turn this report into a current projection or mapping report.

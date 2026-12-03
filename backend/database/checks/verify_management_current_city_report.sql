@@ -172,6 +172,16 @@ BEGIN
   WHERE procedure_row.oid = to_regprocedure(
     'app_private.execute_management_current_city_contact_session_report_v1(uuid,text,timestamp with time zone)'
   );
+  IF to_regprocedure('app_private.build_management_current_city_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)') IS NOT NULL THEN
+    IF function_definition NOT ILIKE '%canonicalize_management_current_city_report_request_v1%'
+      OR function_definition NOT ILIKE '%build_management_current_city_contact_session_report_v1%'
+    THEN
+      RAISE EXCEPTION 'legacy current city executor is not routed to the shared builder';
+    END IF;
+    function_definition := function_definition || pg_get_functiondef(
+      'app_private.build_management_current_city_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)'::regprocedure
+    );
+  END IF;
 
   FOREACH table_name IN ARRAY ARRAY[
     'resolve_management_current_city_target_context_v1',
@@ -217,6 +227,16 @@ BEGIN
   WHERE procedure_row.oid = to_regprocedure(
     'app_private.execute_management_current_city_contact_session_report_v1(uuid,text,timestamp with time zone)'
   );
+  IF to_regprocedure('app_private.build_management_current_city_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)') IS NOT NULL THEN
+    IF function_definition NOT ILIKE '%canonicalize_management_current_city_report_request_v1%'
+      OR function_definition NOT ILIKE '%build_management_current_city_contact_session_report_v1%'
+    THEN
+      RAISE EXCEPTION 'legacy current city executor is not routed to the shared builder';
+    END IF;
+    function_definition := function_definition || pg_get_functiondef(
+      'app_private.build_management_current_city_contact_session_report_v1(uuid,jsonb,text,timestamptz,jsonb)'::regprocedure
+    );
+  END IF;
 
   -- The report must not widen the sensitive 6AL evidence surface or choose a
   -- mutable target projection itself.
