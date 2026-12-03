@@ -14751,6 +14751,39 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${region_weeks_upgrade_replay}"
 echo '0167→0168 original and current region calculations, old publication/read/replay and checksum: passed.'
 
+echo '验证 0168→0169 同意占比周界 upgrade、旧计算和发布回执。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/upgrade/0168_management_consent_week_v2_live.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/consent-week-0169-upgrade-only &&
+   cp /workspace/backend/database/migrations/0169_management_consent_week_v2.sql \
+     /tmp/consent-week-0169-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/consent-week-0169-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0168_consent_week_assert_upgrade(); ROLLBACK;' >/dev/null
+consent_week_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/consent-week-0169-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${consent_week_upgrade_replay}" != \
+    *'已验证 0169_management_consent_week_v2（无需重复执行）'* ]] \
+  || [[ "${consent_week_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0169 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0168_consent_week_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${consent_week_upgrade_replay}"
+echo '0168→0169 consent calculation, old publication/read/replay and checksum: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
