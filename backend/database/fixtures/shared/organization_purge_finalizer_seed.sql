@@ -367,6 +367,61 @@ BEGIN
 END
 $interest_week_v2$;
 
+-- 0172 keeps original-region v2 publications in their own archive and family.
+DO $original_region_week_v2$
+DECLARE
+  actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
+  project uuid := (SELECT project_id FROM fixture_0109_project);
+  baseline_request uuid := gen_random_uuid();
+  next_request uuid := gen_random_uuid();
+  baseline jsonb;
+  replay jsonb;
+  next_release jsonb;
+  snapshot uuid;
+BEGIN
+  IF to_regclass('app_private.management_original_region_week_v2_releases') IS NULL
+    OR to_regprocedure('app_private.release_management_original_region_week_v2(uuid,uuid,uuid)') IS NULL THEN
+    RETURN;
+  END IF;
+  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
+    INTO baseline USING baseline_request,actor,project;
+  IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
+    OR baseline->>'report_version' IS DISTINCT FROM '2'
+    OR baseline->>'compared_snapshot_id' IS NOT NULL
+    OR baseline->>'released_snapshot_id' IS NULL THEN
+    RAISE EXCEPTION '0109 original-region v2 baseline seed failed: %',baseline;
+  END IF;
+  snapshot := (baseline->>'released_snapshot_id')::uuid;
+  IF NOT EXISTS (SELECT 1 FROM app_private.management_original_region_week_v2_releases
+    WHERE release_request_id=baseline_request AND project_id=project
+      AND requested_by_app_user_id=actor AND snapshot_id=snapshot
+      AND prior_snapshot_id IS NULL AND result_status='approved_baseline'
+      AND result_document=baseline) THEN
+    RAISE EXCEPTION '0109 original-region v2 baseline row missing';
+  END IF;
+  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
+    INTO replay USING baseline_request,actor,project;
+  IF replay IS DISTINCT FROM baseline THEN
+    RAISE EXCEPTION '0109 original-region v2 exact replay drifted';
+  END IF;
+  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
+    INTO next_release USING next_request,actor,project;
+  IF next_release->>'result_status' IS DISTINCT FROM 'approved'
+    OR next_release->>'report_version' IS DISTINCT FROM '2'
+    OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
+    OR next_release->>'released_snapshot_id' IS NULL
+    OR NOT EXISTS (SELECT 1 FROM app_private.management_original_region_week_v2_releases
+      WHERE release_request_id=next_request AND project_id=project
+        AND snapshot_id=(next_release->>'released_snapshot_id')::uuid
+        AND prior_snapshot_id=snapshot AND result_status='approved') THEN
+    RAISE EXCEPTION '0109 original-region v2 next release seed failed: %',next_release;
+  END IF;
+  INSERT INTO fixture_0109_reports VALUES
+    ('original_region_week_v2',1,baseline_request,snapshot,baseline),
+    ('original_region_week_v2',2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
+END
+$original_region_week_v2$;
+
 CREATE TEMP TABLE fixture_0109_cycle AS
 SELECT * FROM app_private.request_organization_deletion_v1(
   (SELECT app_user_id FROM fixture_0109_people WHERE n=4),gen_random_uuid(),
