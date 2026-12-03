@@ -262,6 +262,16 @@ BEGIN
   INTO function_definition
   FROM pg_catalog.pg_proc AS procedure_row
   WHERE procedure_row.oid = executor;
+  IF to_regprocedure(
+    'app_private.build_management_follow_up_consent_ratio_report_v1(uuid,uuid,text,timestamptz,integer)'
+  ) IS NOT NULL THEN
+    IF function_definition NOT ILIKE '%build_management_follow_up_consent_ratio_report_v1%' THEN
+      RAISE EXCEPTION 'legacy consent executor is not routed to the shared builder';
+    END IF;
+    function_definition := function_definition || pg_get_functiondef(
+      'app_private.build_management_follow_up_consent_ratio_report_v1(uuid,uuid,text,timestamptz,integer)'::regprocedure
+    );
+  END IF;
   configuration_position := position(
     'read_management_follow_up_consent_opt_in_for_candidate_v1'
       IN lower(function_definition)
@@ -512,3 +522,55 @@ BEGIN
   END IF;
 END
 $check$;
+
+DO $calendar_v2$
+DECLARE
+  context_function regprocedure := to_regprocedure(
+    'app_private.read_management_report_calendar_context_v2(uuid,timestamptz)'
+  );
+  builder regprocedure := to_regprocedure(
+    'app_private.build_management_follow_up_consent_ratio_report_v1(uuid,uuid,text,timestamptz,integer)'
+  );
+  calculator regprocedure := to_regprocedure(
+    'app_private.execute_management_follow_up_consent_ratio_report_v2(uuid,uuid,timestamptz)'
+  );
+  reader_role regrole := 'tongxingzhe_management_follow_up_consent_ratio_reader'::regrole;
+  private_function regprocedure;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app_migrations.schema_migrations WHERE version = '0169_management_consent_week_v2'
+  ) THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM app_private.management_report_definitions AS newer
+    JOIN app_private.management_report_definitions AS older USING (report_id)
+    WHERE newer.report_id = 'contact_target_follow_up_consent_ratio_two_periods'
+      AND newer.report_version = 2 AND older.report_version = 1
+      AND newer.query_fingerprint = 'management-report:contact_target_follow_up_consent_ratio_two_periods:v2'
+      AND newer.period_boundary_id = 'iso_week_monday_v2'
+      AND to_jsonb(newer) - ARRAY['report_version','query_fingerprint','period_boundary_id']
+        = to_jsonb(older) - ARRAY['report_version','query_fingerprint','period_boundary_id']
+  ) THEN
+    RAISE EXCEPTION 'consent calculator v2 definition is missing or changed';
+  END IF;
+
+  FOREACH private_function IN ARRAY ARRAY[context_function, builder, calculator] LOOP
+    IF private_function IS NULL OR has_function_privilege('public', private_function, 'EXECUTE')
+      OR has_function_privilege('tongxingzhe_runtime', private_function, 'EXECUTE')
+      OR has_function_privilege('tongxingzhe_management_consent_ratio_snapshot_release_writer', private_function, 'EXECUTE')
+    THEN
+      RAISE EXCEPTION 'consent calculator v2 is missing or reachable from existing release: %', private_function;
+    END IF;
+  END LOOP;
+  IF NOT EXISTS (
+      SELECT 1 FROM pg_proc WHERE oid = builder AND proowner = reader_role AND NOT prosecdef AND provolatile = 'v'
+    ) OR NOT EXISTS (
+      SELECT 1 FROM pg_proc WHERE oid = calculator AND proowner = reader_role AND prosecdef AND provolatile = 'v'
+    ) OR NOT has_function_privilege(reader_role, context_function, 'EXECUTE')
+  THEN
+    RAISE EXCEPTION 'consent calculator v2 owner or calendar bridge drifted';
+  END IF;
+END
+$calendar_v2$;

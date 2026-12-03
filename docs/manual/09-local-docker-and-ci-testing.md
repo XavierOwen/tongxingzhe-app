@@ -3479,6 +3479,15 @@ current-city 的历史目标选择仍不可用。original-region 用正常合成
 同一普通 cutoff 的新版地区来源与网格逐值对账，只有报告和周期版本标记不同。正式 runner 做迁移、checksum 重放和独立恢复。
 MANUAL-190／TEST-201 只覆盖私有计算；既有生产、HTTP、UI 和发布入口继续使用原合约。
 
+### 7.57 后续联系同意占比首次重复午夜（Issue #680）
+
+[回归夹具](../../backend/database/fixtures/0169_management_consent_vostok_periods.sql)通过正常授权、项目 opt-in、当前 revision 以及两周各 10 yes／10 no 的合成关联复现 Vostok 错误。
+额外一条 yes 从周一第一次午夜开始。用 psql `-v legacy_consent_week=true` 在真实 0168 测试旧版，观察第一次拒绝和第二次 11/21。0169 两处均使用 17Z 并按 10/20 计算。
+
+新版计算先通过与旧版相同的授权和 opt-in，再读取 cutoff 生效的项目时区版本。来源和保护算法共用；现有 v1 快照仍按原合同读取和重放。
+[升级夹具](../../backend/database/fixtures/upgrade/0168_management_consent_week_v2_live.sql)从正常 0168 已发布旧报告建立基线，正式升级后逐项核对旧同 cutoff 计算、业务、快照详情、原发布回执和 checksum。
+MANUAL-191／TEST-202 覆盖私有计算，发布与 lineage 仍由 [#670](https://github.com/XavierOwen/tongxingzhe-app/issues/670) 跟踪。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

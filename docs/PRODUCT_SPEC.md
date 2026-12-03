@@ -574,6 +574,9 @@ MANUAL-189／TEST-200 验证 Vostok 两次截止可计算、十格各 12，及�
 Issue #678 以 0168 接入 current-city 与 original-region 的私有报告版本 2。两者均使用截止点已生效的项目时区及 `iso_week_monday_v2`，原来源证据、维度、隐私网格和旧版发布合同保留。
 历史无可用 target selection 时 current-city 继续返回 unavailable；original-region 从真实合成接受记录观察上一周 11→10。MANUAL-190／TEST-201 同时覆盖普通项目的版本间对账和旧地区快照升级。
 
+Issue #680 以 0169 接入私有后续联系同意占比版本 2。旧授权、opt-in、当前 revision 来源与隐私计算由两版共用。新版本按截止点选择生效时区并标记 `iso_week_monday_v2` 和独立 fingerprint。
+MANUAL-191／TEST-202 验证重复午夜误计 11/21→10/20、旧快照详情与回执、真实升级和 checksum。既有发布和读取仍使用 v1。
+
 MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资格、来源分配、当前候选、历史应用或完整混合 split；runtime、Backend／HTTP／UI、scheduler、生产 active merge 与 #549 人工门槛不变。
 
 7EZ／#600 以 0137 增加项目关系 pending 的只读冲突预检。完整拟议映射绑定 known／pending 两指纹，当前关系指针再进入 resolution fingerprint；候选与同值事件均完整保留。无新表、事实、audit、context 或 fence 写入，不选定 current，不消费 payload，不提供完整 mixed split 或生产入口。
@@ -3941,6 +3944,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-199` | 在真实 0165 的渠道执行器复现 Vostok 第一次周一 00:30 拒绝、第二次把 12 计为 13。0166 两次均使用 17Z 半开边界并返回 12；验证已生效的旧时区 revision、普通周界、私有 ACL、既有发布快照与回执、升级、checksum 和独立恢复。 |
 | `TEST-200` | 0166 旧兴趣计算在 Vostok 第一处 00:30 拒绝，第二处把上一周兴趣 2 档计为 13。0167 在两个截止点均报告十个显示值 12，验证精确 v2 定义和 v1 拒绝新文档。真实升级保持原业务行、既有 catalog 属性、同截止点旧计算、已发布快照、详情和回执，包含 checksum 和独立恢复。 |
 | `TEST-201` | 真实 0167 两类地区 producer 在 Vostok 第一处 00:30 拒绝，第二处错用 19Z；original-region 另多计一条。0168 两处均使用 17Z，保留 current-city 历史来源不可用，original-region 两周各 10。普通时间下对账两版实际区域来源和显示网格，真实升级保留两类已发布 v1 快照、精确回执、原计算和 catalog，校验 checksum 与独立恢复。 |
+| `TEST-202` | 正常启用的 0168 consent 计算第一次周一 00:30 拒绝，第二次把新周一条同意关联多计，11/21。0169 两个 cutoff 均按 17Z、10/20，保留 opt-in 与来源。真实升级保持旧计算、冻结快照、详情、精确回执与额外审计边界，覆盖 checksum 和独立恢复。 |
 
 ## 9. UI、视觉与可访问性
 
