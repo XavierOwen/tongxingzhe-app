@@ -14683,6 +14683,39 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${channel_week_upgrade_replay}"
 echo '0165→0166 channel week calculation, old publication/read/replay and checksum: passed.'
 
+echo '验证 0166→0167 兴趣周界 upgrade、旧发布快照读取与重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/upgrade/0166_management_interest_week_v2_live.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/interest-week-0167-upgrade-only &&
+   cp /workspace/backend/database/migrations/0167_management_interest_week_v2.sql \
+     /tmp/interest-week-0167-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/interest-week-0167-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0166_interest_week_assert_upgrade(); ROLLBACK;' >/dev/null
+interest_week_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/interest-week-0167-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${interest_week_upgrade_replay}" != \
+    *'已验证 0167_management_interest_week_v2（无需重复执行）'* ]] \
+  || [[ "${interest_week_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0167 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0166_interest_week_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${interest_week_upgrade_replay}"
+echo '0166→0167 interest week calculation, old publication/read/replay and checksum: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 

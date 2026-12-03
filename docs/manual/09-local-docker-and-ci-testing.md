@@ -3460,6 +3460,15 @@ MANUAL-186／TEST-197 只覆盖私有 PostgreSQL，不开放生产、runtime、B
 [真实升级夹具](../../backend/database/fixtures/upgrade/0165_management_channel_week_v2_live.sql)在 0165 正常发布 v1，正式迁移后验证旧快照、回执、详情、原发布重放，再验证 checksum。
 MANUAL-188／TEST-199 只交付私有渠道计算。新版没有发布、目录、导出、HTTP 或界面入口，后续边界见 [#670](https://github.com/XavierOwen/tongxingzhe-app/issues/670)。
 
+### 7.55 兴趣分布周报首次重复午夜（Issue #677）
+
+[回归夹具](../../backend/database/fixtures/0167_management_interest_vostok_periods.sql)为两期五档各放入 12 条合成接触，三位贡献者各 4 条。新 ISO 周在第一次午夜另有一条兴趣 2 档接触。
+旧计算第一次拒绝，第二次把新的一条计入上一周；在真实 0166 合成库以 `psql -v legacy_interest_week=true -f <fixture>` 可看到这两个失败。新版两次均显示十格各 12。
+
+0167 的私有入口只有项目和 cutoff 两个参数，由原 reader 结合窄日历读取取得生效的时区版本。两版复用原接触筛选、五档网格与同一整期隐私判定。
+[真实升级夹具](../../backend/database/fixtures/upgrade/0166_management_interest_week_v2_live.sql)保留旧报告原值、同截止点计算、详情和原发布回执，随后重复 checksum 与读取验证。
+MANUAL-189／TEST-200 覆盖私有计算。新版发布、目录、HTTP 和界面属于后续范围。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

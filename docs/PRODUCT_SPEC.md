@@ -567,6 +567,10 @@ Issue #676 以 0166 提供渠道报告版本 2 的私有计算。`iso_week_monda
 渠道两版共用聚合和隐私网格。旧快照的发布、读取和比较继续走版本 1；#670 跟踪其他报告族及新版发布和 lineage。
 MANUAL-188／TEST-199 覆盖重复午夜错计 13→12、时区选择、真实 0165 升级与旧快照读取／发布重放。
 
+Issue #677 以 0167 接入私有兴趣报告版本 2，复用 `iso_week_monday_v2` 及截止点已生效的项目时区版本。
+原 reader 角色内的两版共享接触筛选、五档聚合和整期抑制。新结果独立标记计算版本；既有版本 1 的发布和读取接口继续按旧合同验证与重放。
+MANUAL-189／TEST-200 验证 Vostok 两次截止可计算、十格各 12，及真实 0166 升级后旧兴趣报告的数据、读取和回执。
+
 MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资格、来源分配、当前候选、历史应用或完整混合 split；runtime、Backend／HTTP／UI、scheduler、生产 active merge 与 #549 人工门槛不变。
 
 7EZ／#600 以 0137 增加项目关系 pending 的只读冲突预检。完整拟议映射绑定 known／pending 两指纹，当前关系指针再进入 resolution fingerprint；候选与同值事件均完整保留。无新表、事实、audit、context 或 fence 写入，不选定 current，不消费 payload，不提供完整 mixed split 或生产入口。
@@ -3932,6 +3936,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-197` | 固定官方旧 PG16.14 上的真实 0163 经正常 empty 发布、dump／restore 到当前镜像，先验证旧冻结 UTC periods 被重算造成读取失败；正式 0164 后原 protected_report／receipt 保持逐值相同，详情恢复、审计增量准确且重放不新增发布事实。fresh 未冻结文档仍按当前 resolver，变造 periods／fingerprint 拒绝，四 family 正常回归保留。另以回滚事务 resolver 故障单元验证精确冻结来源不重算。真实升级保留全部旧业务行和完整 catalog，只改四个 prosrc，checksum、完整 Docker 和独立恢复分别验收。 |
 | `TEST-198` | 正常 consent 项目的 8000 UUID 路径先通过，合法 8abc 同 prefix/tail 的 producer 完成而原 validator／release 抛22023；正式 fixture 在真实164先RED。0165 验证 8000、8abc、9def、a123、bfed 的 producer／validator／approved release、完整读取和精确重放，以及非法版本／变体／格式拒绝。真实164存原完成回执和8abc合法配置／待发布文档，原拒绝零发布事实；升级保留所有旧行和完整catalog，仅该validator字符类改变，checksum、既有consent／冻结来源回归、完整Docker和独立恢复分别验收。 |
 | `TEST-199` | 在真实 0165 的渠道执行器复现 Vostok 第一次周一 00:30 拒绝、第二次把 12 计为 13。0166 两次均使用 17Z 半开边界并返回 12；验证已生效的旧时区 revision、普通周界、私有 ACL、既有发布快照与回执、升级、checksum 和独立恢复。 |
+| `TEST-200` | 0166 旧兴趣计算在 Vostok 第一处 00:30 拒绝，第二处把上一周兴趣 2 档计为 13。0167 在两个截止点均报告十个显示值 12，验证精确 v2 定义和 v1 拒绝新文档。真实升级保持原业务行、既有 catalog 属性、同截止点旧计算、已发布快照、详情和回执，包含 checksum 和独立恢复。 |
 
 ## 9. UI、视觉与可访问性
 

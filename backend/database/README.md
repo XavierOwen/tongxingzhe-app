@@ -105,6 +105,12 @@ MANUAL-187／TEST-198 验证 8000／8abc 及其他合法变体的正常发布、
 MANUAL-188／TEST-199 覆盖 Vostok 历史回拨、既有时区配置、真实 0165 升级、旧发布和 checksum。
 新版只计算私有结果。#670 继续跟踪其余报告族以及发布、验证和 lineage 接入。
 
+## 兴趣分布周报的首次重复午夜（Issue #677）
+
+0167 让私有兴趣报告版本 2 复用 0166 周界。专用 reader 透过窄函数获取截止时的项目时区版本和周期，沿用原接触来源、五档聚合和整期抑制，不新增表读取权限。
+输出标记 `iso_week_monday_v2`、兴趣报告版本 2 和独立 fingerprint。既有版本 1 的发布、详情、历史回执和显式比较合同继续沿用原口径。
+MANUAL-189／TEST-200 验证 Vostok 两次午夜、十格显示、真实 0166 升级、旧兴趣报告和 checksum。#670 继续跟踪其余报告族及新版发布。
+
 ## 7DS：原子准备个人空间 PII 导出
 
 0112 实现 Issue #537 的 DB-only 子集。`tongxingzhe_runtime` 只能执行 exact-identity bridge；Backend 先验证 JWT 和 `password` AMR，再传入可信 issuer、subject、当前 project 与认证时间。PostgreSQL 不验证 JWT 签名，也不接收原始 token、AMR、actor、workspace 或 capability。
