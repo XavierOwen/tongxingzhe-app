@@ -14815,6 +14815,38 @@ docker exec "${container_name}" psql \
   --command='BEGIN; SELECT public.fixture_0169_channel_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
 printf '%s\n' "${channel_week_release_upgrade_replay}"
 echo '0169→0170 channel v2 storage, legacy v1 publication/read/replay and checksum: passed.'
+echo '验证 0170→0171 兴趣周界发布存储 upgrade、旧 v1 快照读取与重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/interest-week-release-0171-upgrade-only && \
+   cp /workspace/backend/database/migrations/0171_management_interest_week_v2_release.sql \
+     /tmp/interest-week-release-0171-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/interest-week-release-0171-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0170_interest_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
+interest_week_release_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/interest-week-release-0171-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${interest_week_release_upgrade_replay}" != \
+    *'已验证 0171_management_interest_week_v2_release（无需重复执行）'* ]] \
+  || [[ "${interest_week_release_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0171 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0170_interest_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${interest_week_release_upgrade_replay}"
+echo '0170→0171 interest v2 storage, legacy v1 publication/read/replay and checksum: passed.'
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations

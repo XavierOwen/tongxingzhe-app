@@ -60,6 +60,15 @@ BEGIN
   END IF;
 END
 $channel_week_v2_expected$;
+DO $interest_week_v2_expected$
+BEGIN
+  IF to_regclass('app_private.management_interest_week_v2_releases') IS NOT NULL THEN
+    INSERT INTO fixture_0109_completion_expected
+    SELECT 'interest_management_report_week_v2_release',request_id
+    FROM fixture_0109_reports WHERE family='interest_week_v2';
+  END IF;
+END
+$interest_week_v2_expected$;
 
 CREATE FUNCTION pg_temp.expect_0109_failure(expected_state text,statement text)
 RETURNS void LANGUAGE plpgsql AS $function$
@@ -77,8 +86,9 @@ DO $fixture$
 DECLARE w uuid := (SELECT organization_workspace_id FROM fixture_0109_org);
   cycle uuid := (SELECT deletion_request_id FROM fixture_0109_cycle);
   table_name text;
-  expected_family_count integer := CASE
-    WHEN to_regclass('app_private.management_channel_week_v2_releases') IS NULL THEN 21 ELSE 22 END;
+  expected_family_count integer := 21
+    + CASE WHEN to_regclass('app_private.management_channel_week_v2_releases') IS NULL THEN 0 ELSE 1 END
+    + CASE WHEN to_regclass('app_private.management_interest_week_v2_releases') IS NULL THEN 0 ELSE 1 END;
 BEGIN
   IF (SELECT count(DISTINCT claim_family) FROM fixture_0109_completion_expected) <> expected_family_count THEN
     RAISE EXCEPTION '0109 seed does not exercise all expected UUID completion families'; END IF;
@@ -272,6 +282,7 @@ SELECT * FROM app_private.finalize_organization_purge_v1(
 DO $purged$
 DECLARE checked_relation text; actual_rows jsonb; expected_rows jsonb;
   legacy record; actual_ids uuid[]; expected_ids uuid[];
+  interest_archive_or_claim_retained boolean;
 BEGIN
   IF (SELECT count(*) FROM fixture_0109_completed) <> 1
     OR (SELECT count(*) FROM fixture_0109_completed_retry) <> 1
@@ -297,6 +308,24 @@ BEGIN
     WHERE expected.claim_family='channel_management_report_week_v2_release'
       AND NOT app_private.organization_purge_request_completed_v1(expected.claim_family,expected.request_uuid)) THEN
     RAISE EXCEPTION '0109 channel v2 purge tombstone is not recognized by the shared completion lookup';
+  END IF;
+  IF EXISTS (SELECT 1 FROM fixture_0109_completion_expected expected
+    WHERE expected.claim_family='interest_management_report_week_v2_release'
+      AND NOT app_private.organization_purge_request_completed_v1(expected.claim_family,expected.request_uuid)) THEN
+    RAISE EXCEPTION '0109 interest v2 purge tombstone is not recognized by the shared completion lookup';
+  END IF;
+  IF to_regclass('app_private.management_interest_week_v2_releases') IS NOT NULL THEN
+    EXECUTE $query$
+      SELECT EXISTS (SELECT 1 FROM app_private.management_interest_week_v2_releases archive
+        JOIN fixture_0109_reports expected ON expected.family='interest_week_v2'
+          AND expected.request_id=archive.release_request_id)
+        OR EXISTS (SELECT 1 FROM app_private.management_report_release_request_claims claim
+          JOIN fixture_0109_reports expected ON expected.family='interest_week_v2'
+            AND expected.request_id=claim.release_request_id)
+    $query$ INTO interest_archive_or_claim_retained;
+    IF interest_archive_or_claim_retained THEN
+      RAISE EXCEPTION '0109 retained interest v2 archive rows or shared request claims';
+    END IF;
   END IF;
   FOR legacy IN SELECT * FROM (VALUES
     ('organization_creation_request_tombstones','request_id','organization-creation-request','organization-creation:v1'),
