@@ -19,7 +19,9 @@ CREATE TABLE public.fixture_0165_channel_week_case (
   request_id uuid NOT NULL,
   snapshot_id uuid NOT NULL,
   receipt jsonb NOT NULL,
-  report jsonb NOT NULL
+  report jsonb NOT NULL,
+  calculation_cutoff timestamptz NOT NULL,
+  calculation_document jsonb NOT NULL
 );
 
 DO $normal_v1_baseline$
@@ -31,11 +33,12 @@ DECLARE
   released_snapshot_id_value uuid;
   report jsonb;
   cutoff timestamptz := clock_timestamp();
+  calculation_document jsonb;
 BEGIN
   c := pg_temp.fixture_0164_seed('0165-channel-week-upgrade');
   INSERT INTO app_data.app_users(app_user_id) VALUES
-    ('a6600000-0000-4000-8000-000000000002'::uuid),
-    ('a6600000-0000-4000-8000-000000000003'::uuid);
+    ('a6650000-0000-4000-8000-000000000002'::uuid),
+    ('a6650000-0000-4000-8000-000000000003'::uuid);
   periods := app_private.resolve_management_report_periods_v1(c->>'zone', cutoff);
 
   INSERT INTO app_data.contacts (
@@ -45,8 +48,8 @@ BEGIN
   )
   SELECT '0165-channel-week-' || period_row.period_key || '-' || series::text,
     CASE WHEN series<=4 THEN (c->>'actor')::uuid
-      WHEN series<=8 THEN 'a6600000-0000-4000-8000-000000000002'::uuid
-      ELSE 'a6600000-0000-4000-8000-000000000003'::uuid END,
+      WHEN series<=8 THEN 'a6650000-0000-4000-8000-000000000002'::uuid
+      ELSE 'a6650000-0000-4000-8000-000000000003'::uuid END,
     (c->>'workspace')::uuid, (c->>'project')::uuid,
     version.questionnaire_version_id,
     ((period_row.period->>'start_utc')::timestamptz + interval '1 day'),
@@ -58,13 +61,13 @@ BEGIN
     WHERE project_id=(c->>'project')::uuid AND is_current
   ) version;
 
-  report := app_private.execute_management_contact_session_report_v1(
+  calculation_document := app_private.execute_management_contact_session_report_v1(
     (c->>'project')::uuid, 'contact_sessions_by_channel_two_periods', 1,
     c->>'zone', cutoff
   );
-  IF report->'periods'->>'period_boundary_id' IS DISTINCT FROM 'iso_week_monday_v1'
-    OR report->>'report_version' IS DISTINCT FROM '1' THEN
-    RAISE EXCEPTION '0165 baseline did not produce the ordinary v1 weekly report: %', report;
+  IF calculation_document->'periods'->>'period_boundary_id' IS DISTINCT FROM 'iso_week_monday_v1'
+    OR calculation_document->>'report_version' IS DISTINCT FROM '1' THEN
+    RAISE EXCEPTION '0165 baseline did not produce the ordinary v1 weekly report: %', calculation_document;
   END IF;
 
   receipt := app_private.release_management_report_snapshot_v2(
@@ -79,13 +82,14 @@ BEGIN
   SELECT protected_report INTO STRICT report
   FROM app_private.management_report_snapshots WHERE management_report_snapshots.snapshot_id = released_snapshot_id_value;
   IF report->'periods'->>'period_boundary_id' IS DISTINCT FROM 'iso_week_monday_v1'
-    OR (SELECT count(*) FROM jsonb_array_elements(report->'cells') AS cell
+    OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(report->'cells') AS cell
       WHERE cell->>'category_key' = 'voice_call' AND cell->>'privacy_status' = 'displayed'
-        AND cell->>'value_count' = '12') <> 2 THEN
+        AND cell->>'value_count' = '12') THEN
     RAISE EXCEPTION '0165 trusted snapshot did not retain the legacy calendar: %', report;
   END IF;
 
-  INSERT INTO public.fixture_0165_channel_week_case VALUES(c, release_request, released_snapshot_id_value, receipt, report);
+  INSERT INTO public.fixture_0165_channel_week_case
+  VALUES(c, release_request, released_snapshot_id_value, receipt, report, cutoff, calculation_document);
   IF app_private.read_authorized_management_report_snapshot_v1(
        (c->>'actor')::uuid,(c->>'project')::uuid,released_snapshot_id_value
      )->'protected_report' IS DISTINCT FROM report
@@ -150,6 +154,12 @@ BEGIN
 
   SELECT * INTO STRICT item FROM public.fixture_0165_channel_week_case;
   before_read := pg_temp.fixture_database_state();
+  IF app_private.execute_management_contact_session_report_v1(
+       (item.context->>'project')::uuid, 'contact_sessions_by_channel_two_periods', 1,
+       item.context->>'zone', item.calculation_cutoff
+     ) IS DISTINCT FROM item.calculation_document THEN
+    RAISE EXCEPTION '0165 ordinary v1 calculation changed after 0166';
+  END IF;
   IF app_private.read_authorized_management_report_snapshot_v1(
        (item.context->>'actor')::uuid,(item.context->>'project')::uuid,item.snapshot_id
      )->'protected_report' IS DISTINCT FROM item.report

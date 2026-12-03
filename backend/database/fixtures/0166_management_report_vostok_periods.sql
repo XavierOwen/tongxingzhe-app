@@ -152,6 +152,7 @@ DECLARE
   failures text[] := ARRAY[]::text[];
   expected_case record;
   actual_count integer;
+  displayed_expected_cells integer;
 BEGIN
   FOR expected_case IN
     SELECT * FROM (VALUES
@@ -168,10 +169,10 @@ BEGIN
         expected_case.case_name || ' cutoff was rejected: ' || SQLERRM);
     END;
 
-    IF report_document IS NOT NULL THEN
-      IF report_document->'periods'->>'period_boundary_id'
-          IS DISTINCT FROM 'iso_week_monday_v2'
-        OR report_document->'periods'->'previous_period'->>'start_utc'
+    IF report_document IS NULL THEN
+      failures := array_append(failures, expected_case.case_name || ' report was missing');
+    ELSE
+      IF report_document->'periods'->'previous_period'->>'start_utc'
           IS DISTINCT FROM '2023-12-03T17:00:00.000Z'
         OR report_document->'periods'->'previous_period'->>'until_utc'
           IS DISTINCT FROM '2023-12-10T17:00:00.000Z'
@@ -185,16 +186,6 @@ BEGIN
             || coalesce(report_document->'periods'::text, 'null'));
       END IF;
 
-      IF report_document->>'report_version' IS DISTINCT FROM '2'
-        OR report_document->>'query_fingerprint' IS DISTINCT FROM
-          'management-report:contact_sessions_by_channel_two_periods:v2'
-        OR report_document->>'reporting_time_zone_version_number' IS DISTINCT FROM '1'
-        OR report_document->'periods'->>'reporting_time_zone' IS DISTINCT FROM 'Antarctica/Vostok'
-      THEN
-        failures := array_append(failures,
-          expected_case.case_name || ' reporting time-zone lineage was incorrect');
-      END IF;
-
       SELECT (cell->>'value_count')::integer INTO actual_count
       FROM jsonb_array_elements(report_document->'cells') AS item(cell)
       WHERE cell->>'period_key' = 'current'
@@ -204,6 +195,16 @@ BEGIN
         failures := array_append(failures,
           expected_case.case_name || ' current voice_call expected 12, got '
             || coalesce(actual_count::text, 'missing or suppressed'));
+      END IF;
+      SELECT count(*) INTO displayed_expected_cells
+      FROM jsonb_array_elements(report_document->'cells') AS item(cell)
+      WHERE cell->>'period_key' IN ('previous', 'current')
+        AND cell->>'category_key' = 'voice_call'
+        AND cell->>'privacy_status' = 'displayed'
+        AND cell->>'value_count' = '12';
+      IF displayed_expected_cells <> 2 THEN
+        failures := array_append(failures,
+          expected_case.case_name || ' each completed week must display exactly 12 voice calls');
       END IF;
     END IF;
   END LOOP;
@@ -221,6 +222,13 @@ DO $legacy_contract$
 DECLARE
   candidate jsonb := pg_temp.vostok_report('2023-12-17 19:30:00+00');
 BEGIN
+  IF candidate->>'report_version' IS DISTINCT FROM '2'
+    OR candidate->>'query_fingerprint' IS DISTINCT FROM 'management-report:contact_sessions_by_channel_two_periods:v2'
+    OR candidate->>'reporting_time_zone_version_number' IS DISTINCT FROM '1'
+    OR candidate #>> '{periods,reporting_time_zone}' IS DISTINCT FROM 'Antarctica/Vostok'
+    OR candidate #>> '{periods,period_boundary_id}' IS DISTINCT FROM 'iso_week_monday_v2' THEN
+    RAISE EXCEPTION 'version 2 channel report definition or time-zone lineage is incorrect';
+  END IF;
   BEGIN
     PERFORM app_private.canonicalize_management_report_request_v1(jsonb_build_object(
       'report_id', candidate->'report_id', 'report_version', candidate->'report_version'
@@ -251,10 +259,11 @@ BEGIN
     'a6300000-0000-4000-8000-000000000001'::uuid,
     1,
     'UTC',
-    '2023-12-17 19:30:00+00'::timestamptz
+    '2023-12-10 19:30:00+00'::timestamptz
   );
   effective_at := (configuration->>'effective_from_utc')::timestamptz;
-  IF effective_at IS DISTINCT FROM '2023-12-24 19:00:00+00'::timestamptz THEN
+  -- Existing timezone revision changes still use the stored v1 boundary.
+  IF effective_at IS DISTINCT FROM '2023-12-17 19:00:00+00'::timestamptz THEN
     RAISE EXCEPTION 'old Vostok version chose the wrong effective boundary: %', configuration;
   END IF;
 
@@ -268,6 +277,7 @@ BEGIN
   );
   IF before_boundary->>'reporting_time_zone_version_number' IS DISTINCT FROM '1'
     OR before_boundary->'periods'->>'reporting_time_zone' IS DISTINCT FROM 'Antarctica/Vostok'
+    OR before_boundary #>> '{periods,current_period,until_utc}' IS DISTINCT FROM '2023-12-17T17:00:00.000Z'
     OR at_boundary->>'reporting_time_zone_version_number' IS DISTINCT FROM '2'
     OR at_boundary->'periods'->>'reporting_time_zone' IS DISTINCT FROM 'UTC'
   THEN
