@@ -71,6 +71,18 @@ UPDATE fixture_0109_project SET project_id='00000109-0000-4000-8000-000000000001
 SET LOCAL session_replication_role=origin;
 CREATE TEMP TABLE fixture_0109_targets(kind text,target_id uuid);
 CREATE TEMP TABLE fixture_0109_reports(family text,ordinal integer,request_id uuid,snapshot_id uuid,receipt jsonb);
+CREATE TEMP TABLE fixture_0109_v2_release_families (
+  fixture_family text PRIMARY KEY,
+  archive_table text NOT NULL,
+  release_function text NOT NULL,
+  claim_family text NOT NULL UNIQUE
+);
+INSERT INTO fixture_0109_v2_release_families VALUES
+  ('channel_week_v2','app_private.management_channel_week_v2_releases','app_private.release_management_channel_week_v2','channel_management_report_week_v2_release'),
+  ('interest_week_v2','app_private.management_interest_week_v2_releases','app_private.release_management_interest_week_v2','interest_management_report_week_v2_release'),
+  ('original_region_week_v2','app_private.management_original_region_week_v2_releases','app_private.release_management_original_region_week_v2','original_region_management_report_week_v2_release'),
+  ('current_city_week_v2','app_private.management_current_city_week_v2_releases','app_private.release_management_current_city_week_v2','current_city_management_report_week_v2_release'),
+  ('consent_week_v2','app_private.management_consent_week_v2_releases','app_private.release_management_consent_week_v2','follow_up_consent_ratio_management_report_week_v2_release');
 
 DO $business$
 DECLARE actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
@@ -255,229 +267,79 @@ BEGIN
 END
 $reports$;
 
--- 0170 adds an isolated weekly channel-v2 release family. Keep this guarded so
--- the shared 0109 seed still runs against schemas that predate that migration.
-DO $channel_week_v2$
+-- Each versioned family has its own archive and claim, but shares the ordinary release lifecycle.
+DO $week_v2_releases$
 DECLARE
   actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
   project uuid := (SELECT project_id FROM fixture_0109_project);
-  baseline_request uuid := gen_random_uuid();
-  next_request uuid := gen_random_uuid();
+  v2_family record;
+  baseline_request uuid;
+  next_request uuid;
   baseline jsonb;
   replay jsonb;
   next_release jsonb;
   snapshot uuid;
+  archive_row_matches boolean;
 BEGIN
-  IF to_regclass('app_private.management_channel_week_v2_releases') IS NULL
-    OR to_regprocedure('app_private.release_management_channel_week_v2(uuid,uuid,uuid)') IS NULL THEN
-    RETURN;
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_channel_week_v2($1,$2,$3)'
-    INTO baseline USING baseline_request,actor,project;
-  IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
-    OR baseline->>'report_version' IS DISTINCT FROM '2'
-    OR baseline->>'compared_snapshot_id' IS NOT NULL
-    OR baseline->>'released_snapshot_id' IS NULL THEN
-    RAISE EXCEPTION '0109 channel v2 baseline seed failed: %',baseline;
-  END IF;
-  snapshot := (baseline->>'released_snapshot_id')::uuid;
-  IF NOT EXISTS (SELECT 1 FROM app_private.management_channel_week_v2_releases
-    WHERE release_request_id=baseline_request AND project_id=project
-      AND requested_by_app_user_id=actor AND snapshot_id=snapshot
-      AND prior_snapshot_id IS NULL AND result_status='approved_baseline'
-      AND result_document=baseline) THEN
-    RAISE EXCEPTION '0109 channel v2 baseline row missing';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_channel_week_v2($1,$2,$3)'
-    INTO replay USING baseline_request,actor,project;
-  IF replay IS DISTINCT FROM baseline THEN
-    RAISE EXCEPTION '0109 channel v2 exact replay drifted';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_channel_week_v2($1,$2,$3)'
-    INTO next_release USING next_request,actor,project;
-  IF next_release->>'result_status' IS DISTINCT FROM 'approved'
-    OR next_release->>'report_version' IS DISTINCT FROM '2'
-    OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
-    OR next_release->>'released_snapshot_id' IS NULL
-    OR NOT EXISTS (SELECT 1 FROM app_private.management_channel_week_v2_releases
-      WHERE release_request_id=next_request AND project_id=project
-        AND snapshot_id=(next_release->>'released_snapshot_id')::uuid
-        AND prior_snapshot_id=snapshot AND result_status='approved') THEN
-    RAISE EXCEPTION '0109 channel v2 next release seed failed: %',next_release;
-  END IF;
-  INSERT INTO fixture_0109_reports VALUES
-    ('channel_week_v2',1,baseline_request,snapshot,baseline),
-    ('channel_week_v2',2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
-END
-$channel_week_v2$;
+  FOR v2_family IN SELECT * FROM fixture_0109_v2_release_families LOOP
+    IF to_regclass(v2_family.archive_table) IS NULL
+      OR to_regprocedure(v2_family.release_function || '(uuid,uuid,uuid)') IS NULL THEN
+      CONTINUE;
+    END IF;
 
--- 0171 stores interest-v2 releases in its own archive and request family.
--- Guard both catalog objects so the shared seed still runs on older schemas.
-DO $interest_week_v2$
-DECLARE
-  actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
-  project uuid := (SELECT project_id FROM fixture_0109_project);
-  baseline_request uuid := gen_random_uuid();
-  next_request uuid := gen_random_uuid();
-  baseline jsonb;
-  replay jsonb;
-  next_release jsonb;
-  snapshot uuid;
-BEGIN
-  IF to_regclass('app_private.management_interest_week_v2_releases') IS NULL
-    OR to_regprocedure('app_private.release_management_interest_week_v2(uuid,uuid,uuid)') IS NULL THEN
-    RETURN;
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_interest_week_v2($1,$2,$3)'
-    INTO baseline USING baseline_request,actor,project;
-  IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
-    OR baseline->>'report_version' IS DISTINCT FROM '2'
-    OR baseline->>'compared_snapshot_id' IS NOT NULL
-    OR baseline->>'released_snapshot_id' IS NULL THEN
-    RAISE EXCEPTION '0109 interest v2 baseline seed failed: %',baseline;
-  END IF;
-  snapshot := (baseline->>'released_snapshot_id')::uuid;
-  IF NOT EXISTS (SELECT 1 FROM app_private.management_interest_week_v2_releases
-    WHERE release_request_id=baseline_request AND project_id=project
-      AND requested_by_app_user_id=actor AND snapshot_id=snapshot
-      AND prior_snapshot_id IS NULL AND result_status='approved_baseline'
-      AND result_document=baseline) THEN
-    RAISE EXCEPTION '0109 interest v2 baseline row missing';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_interest_week_v2($1,$2,$3)'
-    INTO replay USING baseline_request,actor,project;
-  IF replay IS DISTINCT FROM baseline THEN
-    RAISE EXCEPTION '0109 interest v2 exact replay drifted';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_interest_week_v2($1,$2,$3)'
-    INTO next_release USING next_request,actor,project;
-  IF next_release->>'result_status' IS DISTINCT FROM 'approved'
-    OR next_release->>'report_version' IS DISTINCT FROM '2'
-    OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
-    OR next_release->>'released_snapshot_id' IS NULL
-    OR NOT EXISTS (SELECT 1 FROM app_private.management_interest_week_v2_releases
-      WHERE release_request_id=next_request AND project_id=project
-        AND snapshot_id=(next_release->>'released_snapshot_id')::uuid
-        AND prior_snapshot_id=snapshot AND result_status='approved') THEN
-    RAISE EXCEPTION '0109 interest v2 next release seed failed: %',next_release;
-  END IF;
-  INSERT INTO fixture_0109_reports VALUES
-    ('interest_week_v2',1,baseline_request,snapshot,baseline),
-    ('interest_week_v2',2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
-END
-$interest_week_v2$;
+    baseline_request := gen_random_uuid();
+    next_request := gen_random_uuid();
+    EXECUTE format('SELECT %s($1,$2,$3)',v2_family.release_function)
+      INTO baseline USING baseline_request,actor,project;
+    IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
+      OR baseline->>'report_version' IS DISTINCT FROM '2'
+      OR baseline->>'compared_snapshot_id' IS NOT NULL
+      OR baseline->>'released_snapshot_id' IS NULL THEN
+      RAISE EXCEPTION '0109 % baseline seed failed: %',v2_family.fixture_family,baseline;
+    END IF;
+    snapshot := (baseline->>'released_snapshot_id')::uuid;
+    EXECUTE format($query$
+      SELECT EXISTS (SELECT 1 FROM %s
+        WHERE release_request_id=$1 AND project_id=$2 AND requested_by_app_user_id=$3
+          AND snapshot_id=$4 AND prior_snapshot_id IS NULL
+          AND result_status='approved_baseline' AND result_document=$5)
+    $query$,v2_family.archive_table)
+      INTO archive_row_matches USING baseline_request,project,actor,snapshot,baseline;
+    IF NOT archive_row_matches THEN
+      RAISE EXCEPTION '0109 % baseline archive row or exact receipt missing',v2_family.fixture_family;
+    END IF;
 
--- 0172 keeps original-region v2 publications in their own archive and family.
-DO $original_region_week_v2$
-DECLARE
-  actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
-  project uuid := (SELECT project_id FROM fixture_0109_project);
-  baseline_request uuid := gen_random_uuid();
-  next_request uuid := gen_random_uuid();
-  baseline jsonb;
-  replay jsonb;
-  next_release jsonb;
-  snapshot uuid;
-BEGIN
-  IF to_regclass('app_private.management_original_region_week_v2_releases') IS NULL
-    OR to_regprocedure('app_private.release_management_original_region_week_v2(uuid,uuid,uuid)') IS NULL THEN
-    RETURN;
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
-    INTO baseline USING baseline_request,actor,project;
-  IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
-    OR baseline->>'report_version' IS DISTINCT FROM '2'
-    OR baseline->>'compared_snapshot_id' IS NOT NULL
-    OR baseline->>'released_snapshot_id' IS NULL THEN
-    RAISE EXCEPTION '0109 original-region v2 baseline seed failed: %',baseline;
-  END IF;
-  snapshot := (baseline->>'released_snapshot_id')::uuid;
-  IF NOT EXISTS (SELECT 1 FROM app_private.management_original_region_week_v2_releases
-    WHERE release_request_id=baseline_request AND project_id=project
-      AND requested_by_app_user_id=actor AND snapshot_id=snapshot
-      AND prior_snapshot_id IS NULL AND result_status='approved_baseline'
-      AND result_document=baseline) THEN
-    RAISE EXCEPTION '0109 original-region v2 baseline row missing';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
-    INTO replay USING baseline_request,actor,project;
-  IF replay IS DISTINCT FROM baseline THEN
-    RAISE EXCEPTION '0109 original-region v2 exact replay drifted';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_original_region_week_v2($1,$2,$3)'
-    INTO next_release USING next_request,actor,project;
-  IF next_release->>'result_status' IS DISTINCT FROM 'approved'
-    OR next_release->>'report_version' IS DISTINCT FROM '2'
-    OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
-    OR next_release->>'released_snapshot_id' IS NULL
-    OR NOT EXISTS (SELECT 1 FROM app_private.management_original_region_week_v2_releases
-      WHERE release_request_id=next_request AND project_id=project
-        AND snapshot_id=(next_release->>'released_snapshot_id')::uuid
-        AND prior_snapshot_id=snapshot AND result_status='approved') THEN
-    RAISE EXCEPTION '0109 original-region v2 next release seed failed: %',next_release;
-  END IF;
-  INSERT INTO fixture_0109_reports VALUES
-    ('original_region_week_v2',1,baseline_request,snapshot,baseline),
-    ('original_region_week_v2',2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
-END
-$original_region_week_v2$;
+    EXECUTE format('SELECT %s($1,$2,$3)',v2_family.release_function)
+      INTO replay USING baseline_request,actor,project;
+    IF replay IS DISTINCT FROM baseline THEN
+      RAISE EXCEPTION '0109 % exact replay drifted',v2_family.fixture_family;
+    END IF;
 
--- 0173 gives current-city v2 publications their own archive and request family.
--- Reuse the selected region tree and authorized current-city context seeded above.
-DO $current_city_week_v2$
-DECLARE
-  actor uuid := (SELECT app_user_id FROM fixture_0109_people WHERE n=1);
-  project uuid := (SELECT project_id FROM fixture_0109_project);
-  baseline_request uuid := gen_random_uuid();
-  next_request uuid := gen_random_uuid();
-  baseline jsonb;
-  replay jsonb;
-  next_release jsonb;
-  snapshot uuid;
-BEGIN
-  IF to_regclass('app_private.management_current_city_week_v2_releases') IS NULL
-    OR to_regprocedure('app_private.release_management_current_city_week_v2(uuid,uuid,uuid)') IS NULL THEN
-    RETURN;
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_current_city_week_v2($1,$2,$3)'
-    INTO baseline USING baseline_request,actor,project;
-  IF baseline->>'result_status' IS DISTINCT FROM 'approved_baseline'
-    OR baseline->>'report_version' IS DISTINCT FROM '2'
-    OR baseline->>'compared_snapshot_id' IS NOT NULL
-    OR baseline->>'released_snapshot_id' IS NULL THEN
-    RAISE EXCEPTION '0109 current-city v2 baseline seed failed: %',baseline;
-  END IF;
-  snapshot := (baseline->>'released_snapshot_id')::uuid;
-  IF NOT EXISTS (SELECT 1 FROM app_private.management_current_city_week_v2_releases
-    WHERE release_request_id=baseline_request AND project_id=project
-      AND requested_by_app_user_id=actor AND snapshot_id=snapshot
-      AND prior_snapshot_id IS NULL AND result_status='approved_baseline'
-      AND result_document=baseline) THEN
-    RAISE EXCEPTION '0109 current-city v2 baseline row or exact receipt missing';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_current_city_week_v2($1,$2,$3)'
-    INTO replay USING baseline_request,actor,project;
-  IF replay IS DISTINCT FROM baseline THEN
-    RAISE EXCEPTION '0109 current-city v2 exact replay drifted';
-  END IF;
-  EXECUTE 'SELECT app_private.release_management_current_city_week_v2($1,$2,$3)'
-    INTO next_release USING next_request,actor,project;
-  IF next_release->>'result_status' IS DISTINCT FROM 'approved'
-    OR next_release->>'report_version' IS DISTINCT FROM '2'
-    OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
-    OR next_release->>'released_snapshot_id' IS NULL
-    OR NOT EXISTS (SELECT 1 FROM app_private.management_current_city_week_v2_releases
-      WHERE release_request_id=next_request AND project_id=project
-        AND snapshot_id=(next_release->>'released_snapshot_id')::uuid
-        AND prior_snapshot_id=snapshot AND result_status='approved'
-        AND result_document=next_release) THEN
-    RAISE EXCEPTION '0109 current-city v2 unchanged approval or exact receipt failed: %',next_release;
-  END IF;
-  INSERT INTO fixture_0109_reports VALUES
-    ('current_city_week_v2',1,baseline_request,snapshot,baseline),
-    ('current_city_week_v2',2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
+    EXECUTE format('SELECT %s($1,$2,$3)',v2_family.release_function)
+      INTO next_release USING next_request,actor,project;
+    IF next_release->>'result_status' IS DISTINCT FROM 'approved'
+      OR next_release->>'report_version' IS DISTINCT FROM '2'
+      OR next_release->>'compared_snapshot_id' IS DISTINCT FROM snapshot::text
+      OR next_release->>'released_snapshot_id' IS NULL THEN
+      RAISE EXCEPTION '0109 % ordinary successor approval failed: %',v2_family.fixture_family,next_release;
+    END IF;
+    EXECUTE format($query$
+      SELECT EXISTS (SELECT 1 FROM %s
+        WHERE release_request_id=$1 AND project_id=$2
+          AND snapshot_id=$3 AND prior_snapshot_id=$4
+          AND result_status='approved' AND result_document=$5)
+    $query$,v2_family.archive_table)
+      INTO archive_row_matches USING next_request,project,
+        (next_release->>'released_snapshot_id')::uuid,snapshot,next_release;
+    IF NOT archive_row_matches THEN
+      RAISE EXCEPTION '0109 % successor archive row or exact receipt missing',v2_family.fixture_family;
+    END IF;
+    INSERT INTO fixture_0109_reports VALUES
+      (v2_family.fixture_family,1,baseline_request,snapshot,baseline),
+      (v2_family.fixture_family,2,next_request,(next_release->>'released_snapshot_id')::uuid,next_release);
+  END LOOP;
 END
-$current_city_week_v2$;
+$week_v2_releases$;
 
 CREATE TEMP TABLE fixture_0109_cycle AS
 SELECT * FROM app_private.request_organization_deletion_v1(

@@ -14911,6 +14911,38 @@ docker exec "${container_name}" psql \
   --command='BEGIN; SELECT public.fixture_0172_current_city_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
 printf '%s\n' "${current_city_week_release_upgrade_replay}"
 echo '0172→0173 current-city v2 storage, legacy v1 publication/read/replay and checksum: passed.'
+echo '验证 0173→0174 同意占比周界发布存储 upgrade、旧 v1 快照读取与重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/consent-week-release-0174-upgrade-only && \
+   cp /workspace/backend/database/migrations/0174_management_consent_week_v2_release.sql \
+     /tmp/consent-week-release-0174-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/consent-week-release-0174-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0173_consent_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
+consent_week_release_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/consent-week-release-0174-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${consent_week_release_upgrade_replay}" != \
+    *'已验证 0174_management_consent_week_v2_release（无需重复执行）'* ]] \
+  || [[ "${consent_week_release_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0174 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0173_consent_week_release_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${consent_week_release_upgrade_replay}"
+echo '0173→0174 consent v2 storage, legacy v1 publication/read/replay and checksum: passed.'
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
