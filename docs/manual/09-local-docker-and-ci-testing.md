@@ -3449,6 +3449,17 @@ MANUAL-186／TEST-197 只覆盖私有 PostgreSQL，不开放生产、runtime、B
 由 `./tool/run_postgres_tests_in_docker.sh` 执行 fresh、真实升级、checksum、既有回归及独立恢复；MANUAL-187／TEST-198 不替代固定 PR/main CI。
 无新 helper、表、grant、计算版本或生产、Backend／HTTP／UI 入口，PR CI 通过后合并，精确 main CI 通过后关票。
 
+### 7.54 渠道周报首次重复午夜（Issue #676）
+
+[回归夹具](../../backend/database/fixtures/0166_management_report_vostok_periods.sql)在 Vostok 的 2023-12-18 两次当地 00:30 计算同一批合成记录。
+两周各有 12 条接触，新周另有一条。旧版本第一次拒绝，第二次把新的一条计入上一周；新版本按第一次午夜结束上一周，两次都返回 12。
+在只迁移到 0165 的合成库可用 `psql -v legacy_report_week=true -f <fixture>` 观察旧行为失败。默认分支验证新版，事务回滚全部夹具数据。
+
+`execute_management_contact_session_report_v2(project_id, cutoff)` 读取截止时已生效的时区版本，不修改该版本的生效时间。
+其计算标记为渠道 report version 2、`iso_week_monday_v2` 和独立 fingerprint；既有渠道聚合与保护网格由两版共用。
+[真实升级夹具](../../backend/database/fixtures/upgrade/0165_management_channel_week_v2_live.sql)在 0165 正常发布 v1，正式迁移后验证旧快照、回执、详情、原发布重放，再验证 checksum。
+MANUAL-188／TEST-199 只交付私有渠道计算。新版没有发布、目录、导出、HTTP 或界面入口，后续边界见 [#670](https://github.com/XavierOwen/tongxingzhe-app/issues/670)。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

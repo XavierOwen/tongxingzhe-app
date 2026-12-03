@@ -96,6 +96,15 @@ MANUAL-186／TEST-197 通过固定旧镜像的真实 0163、正常 empty 发布�
 MANUAL-187／TEST-198 验证 8000／8abc 及其他合法变体的正常发布、读取、重放，真实 0164 升级、旧回执／catalog、checksum 与独立恢复。
 本票不增加计算版本、helper、表、grant 或生产、Backend／HTTP／UI 入口。
 
+## 渠道周报的首次重复午夜（Issue #676）
+
+0166 增加 owner-only 的渠道计算 `execute_management_contact_session_report_v2(project_id, cutoff)`。
+它取截止时已生效的项目时区版本，按 `iso_week_monday_v2` 以首次午夜划分两个完整 ISO 周，并在结果标记时区版本、渠道报告版本 2 和独立 fingerprint。
+同一份 `contact_sessions` 指标及隐私网格由两版共用，已有配置的 effective 时间、旧发布回执和快照保留原语义。
+存在跳过午夜时沿用 PostgreSQL 的 gap 换算，并保留名义周一计算相邻周界。
+MANUAL-188／TEST-199 覆盖 Vostok 历史回拨、既有时区配置、真实 0165 升级、旧发布和 checksum。
+新版只计算私有结果。#670 继续跟踪其余报告族以及发布、验证和 lineage 接入。
+
 ## 7DS：原子准备个人空间 PII 导出
 
 0112 实现 Issue #537 的 DB-only 子集。`tongxingzhe_runtime` 只能执行 exact-identity bridge；Backend 先验证 JWT 和 `password` AMR，再传入可信 issuer、subject、当前 project 与认证时间。PostgreSQL 不验证 JWT 签名，也不接收原始 token、AMR、actor、workspace 或 capability。

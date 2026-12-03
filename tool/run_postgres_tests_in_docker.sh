@@ -14650,6 +14650,39 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${consent_uuid_upgrade_replay}"
 echo '0164→0165 canonical UUID publication, old rows/receipts/catalog, and checksum replay: passed.'
 
+echo '验证 0165→0166 渠道周界 upgrade、旧发布快照读取与重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/upgrade/0165_management_channel_week_v2_live.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/channel-week-0166-upgrade-only &&
+   cp /workspace/backend/database/migrations/0166_management_channel_week_v2.sql \
+     /tmp/channel-week-0166-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/channel-week-0166-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0165_channel_week_assert_upgrade(); ROLLBACK;' >/dev/null
+channel_week_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/channel-week-0166-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${channel_week_upgrade_replay}" != \
+    *'已验证 0166_management_channel_week_v2（无需重复执行）'* ]] \
+  || [[ "${channel_week_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0166 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/database_state.sql \
+  --command='BEGIN; SELECT public.fixture_0165_channel_week_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${channel_week_upgrade_replay}"
+echo '0165→0166 channel week calculation, old publication/read/replay and checksum: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
