@@ -580,6 +580,9 @@ MANUAL-191／TEST-202 验证重复午夜误计 11/21→10/20、旧快照详情�
 Issue #684 以 0170 保存私有渠道报告 v2 的快照和回执。首次发布建立独立 baseline，后续使用同项目、同报告版本、同时区配置 revision 的已保存快照比较。被阻止的发布保存回执，只有批准的发布保存快照。
 原 v1 发布、读取、目录和导出使用原存储。两代共用请求 UUID 登记。组织清除在原事务内移除新版快照、回执及请求登记，仅保留既有格式的最小完成记录。MANUAL-192／TEST-203 覆盖升级和清除。
 
+Issue #686 以 0171 保存私有兴趣分布 v2 的快照和回执。新版按已保存的 UTC 期间和五档兴趣比较共享格，核对时区配置 revision 和来源水位。来源水位回退或共享格的隐私状态、显示值改变时，保存 blocked 回执并保留上一份批准的快照。
+旧兴趣 v1 快照及发布保持原合同。两代共用请求 UUID 登记，组织清除同时删除独立新版归档及其请求登记。MANUAL-193／TEST-204 覆盖发布、真实升级和清除。
+
 MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资格、来源分配、当前候选、历史应用或完整混合 split；runtime、Backend／HTTP／UI、scheduler、生产 active merge 与 #549 人工门槛不变。
 
 7EZ／#600 以 0137 增加项目关系 pending 的只读冲突预检。完整拟议映射绑定 known／pending 两指纹，当前关系指针再进入 resolution fingerprint；候选与同值事件均完整保留。无新表、事实、audit、context 或 fence 写入，不选定 current，不消费 payload，不提供完整 mixed split 或生产入口。
@@ -3949,6 +3952,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-201` | 真实 0167 两类地区 producer 在 Vostok 第一处 00:30 拒绝，第二处错用 19Z；original-region 另多计一条。0168 两处均使用 17Z，保留 current-city 历史来源不可用，original-region 两周各 10。普通时间下对账两版实际区域来源和显示网格，真实升级保留两类已发布 v1 快照、精确回执、原计算和 catalog，校验 checksum 与独立恢复。 |
 | `TEST-202` | 正常启用的 0168 consent 计算第一次周一 00:30 拒绝，第二次把新周一条同意关联多计，11/21。0169 两个 cutoff 均按 17Z、10/20，保留 opt-in 与来源。真实升级保持旧计算、冻结快照、详情、精确回执与额外审计边界，覆盖 checksum 和独立恢复。 |
 | `TEST-203` | 0170 独立保存渠道 v2 baseline、继任、blocked 回执与原请求的精确重放，并注册组织清除。真实 0169 升级保持原 v1 快照、详情和回执。fresh、checksum 与独立恢复覆盖 archive、请求登记和完成记录。 |
+| `TEST-204` | 0171 独立保存兴趣 v2 baseline 和继任，验证共享两期十格、来源水位回退和隐私状态变化 blocked、精确重放。真实 0170 升级保留旧 v1 详情和回执。fresh 与独立恢复覆盖组织清除和最小完成记录。 |
 
 ## 9. UI、视觉与可访问性
 

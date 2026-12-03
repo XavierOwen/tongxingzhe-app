@@ -65,6 +65,12 @@ BEGIN
       'management_channel_week_v2_releases');
   END IF;
 
+  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
+      WHERE version = '0171_management_interest_week_v2_release') THEN
+    expected_relations := array_append(expected_relations,
+      'management_interest_week_v2_releases');
+  END IF;
+
   FOREACH table_name IN ARRAY expected_relations LOOP
     object_oid := to_regclass('app_private.' || table_name);
     IF object_oid IS NULL OR NOT EXISTS (
@@ -90,7 +96,7 @@ BEGIN
 
   IF (SELECT count(*) FROM pg_trigger
       WHERE tgfoid = helper AND NOT tgisinternal) <> cardinality(expected_relations) THEN
-    RAISE EXCEPTION '0102/0170 trigger count drift';
+    RAISE EXCEPTION 'organization report write-fence trigger count drift';
   END IF;
 
   IF NOT has_table_privilege(

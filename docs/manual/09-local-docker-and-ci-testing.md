@@ -3496,6 +3496,12 @@ MANUAL-192／TEST-203 使用 [0170 发布夹具](../../backend/database/fixtures
 [0169 升级夹具](../../backend/database/fixtures/shared/management_channel_week_v2_release_upgrade_seed.sql)先用正常入口保存 v1 快照，再按 [升级断言](../../backend/database/fixtures/shared/management_channel_week_v2_release_upgrade_assert.sql)验证旧计算、详情与回执。
 [组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)核对新版归档和共享请求登记被移除，最小完成记录与其他组织数据保留。完整 runner 重验 checksum，fresh 与独立恢复均执行结构检查和夹具。
 
+### 7.59 兴趣分布周报 v2 独立发布存储（Issue #686）
+
+MANUAL-193／TEST-204 使用 [0171 发布夹具](../../backend/database/fixtures/0171_management_interest_week_v2_release.sql)验证正常 v1 和独立 v2，继任快照对齐两周五档共十格。合成来源水位下降或共享格的隐私状态变化时，留下 blocked 回执，原批准记录保留。
+[0170 升级夹具](../../backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_seed.sql)先正常发布 v1，再按 [升级断言](../../backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_assert.sql)核对旧详情和精确回执。
+[组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)同时核对渠道和兴趣 v2 两个归档的删除、共享请求登记移除及最小完成记录。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
