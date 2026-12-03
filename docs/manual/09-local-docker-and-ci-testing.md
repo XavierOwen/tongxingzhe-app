@@ -3469,6 +3469,16 @@ MANUAL-188／TEST-199 只交付私有渠道计算。新版没有发布、目录�
 [真实升级夹具](../../backend/database/fixtures/upgrade/0166_management_interest_week_v2_live.sql)保留旧报告原值、同截止点计算、详情和原发布回执，随后重复 checksum 与读取验证。
 MANUAL-189／TEST-200 覆盖私有计算。新版发布、目录、HTTP 和界面属于后续范围。
 
+### 7.56 地区报告首次重复午夜（Issue #678）
+
+[current-city 回归](../../backend/database/fixtures/0168_management_current_city_vostok_periods.sql)与 [original-region 回归](../../backend/database/fixtures/0168_management_original_region_vostok_periods.sql)分别执行两个旧截止点和新版计算。
+以 `legacy_current_city_week=true` 或 `legacy_original_week=true` 的 psql 变量切换到真实 0167 的旧计算。两类旧结果第一次拒绝、第二次错用 19Z；新版的先后两个截止都归到 17Z。
+current-city 的历史目标选择仍不可用。original-region 用正常合成发布树与接触 revision 的来源，验证上一周从误显示 11 恢复到正确的 10。
+
+[升级夹具](../../backend/database/fixtures/upgrade/0167_management_region_weeks_v2_live.sql)先建立正常 v1 的两个已发布快照，保持旧计算、详情、回执与原业务行。
+同一普通 cutoff 的新版地区来源与网格逐值对账，只有报告和周期版本标记不同。正式 runner 做迁移、checksum 重放和独立恢复。
+MANUAL-190／TEST-201 只覆盖私有计算；既有生产、HTTP、UI 和发布入口继续使用原合约。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

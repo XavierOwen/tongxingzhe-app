@@ -14716,6 +14716,41 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${interest_week_upgrade_replay}"
 echo '0166→0167 interest week calculation, old publication/read/replay and checksum: passed.'
 
+echo '验证 0167→0168 地区周界 upgrade、原来源和旧发布快照。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/upgrade/0167_management_region_weeks_v2_live.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/region-weeks-0168-upgrade-only &&
+   cp /workspace/backend/database/migrations/0168_management_region_weeks_v2.sql \
+     /tmp/region-weeks-0168-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/region-weeks-0168-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=fixture_0164_definitions_only=true \
+  --file=/workspace/backend/database/fixtures/0164_management_report_frozen_periods.sql \
+  --command='BEGIN; SELECT public.fixture_0167_region_week_assert_upgrade(); ROLLBACK;' >/dev/null
+region_weeks_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/region-weeks-0168-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${region_weeks_upgrade_replay}" != \
+    *'已验证 0168_management_region_weeks_v2（无需重复执行）'* ]] \
+  || [[ "${region_weeks_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0168 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=fixture_0164_definitions_only=true \
+  --file=/workspace/backend/database/fixtures/0164_management_report_frozen_periods.sql \
+  --command='BEGIN; SELECT public.fixture_0167_region_week_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${region_weeks_upgrade_replay}"
+echo '0167→0168 original and current region calculations, old publication/read/replay and checksum: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
