@@ -7,6 +7,22 @@ DECLARE
   function_definition text;
   table_name text;
   object_oid oid;
+  expected_relations text[] := ARRAY[
+    'management_report_snapshots',
+    'management_report_release_attempts',
+    'management_report_release_v2_attempts',
+    'management_current_city_report_release_attempts',
+    'management_interest_report_release_attempts',
+    'management_original_region_report_release_attempts',
+    'management_follow_up_consent_report_release_attempts',
+    'management_report_snapshot_export_events',
+    'management_report_snapshot_replacements',
+    'management_original_region_report_snapshot_replacements',
+    'management_current_city_report_snapshot_replacements',
+    'management_interest_report_snapshot_replacements',
+    'management_follow_up_consent_ratio_report_snapshot_replacements',
+    'management_follow_up_consent_opt_in_versions'
+  ];
 BEGIN
   IF (SELECT count(*) FROM app_migrations.schema_migrations
       WHERE version = '0102_organization_report_write_fence') <> 1 THEN
@@ -43,22 +59,13 @@ BEGIN
     RAISE EXCEPTION '0102 workspace write-fence contract drift';
   END IF;
 
-  FOREACH table_name IN ARRAY ARRAY[
-    'management_report_snapshots',
-    'management_report_release_attempts',
-    'management_report_release_v2_attempts',
-    'management_current_city_report_release_attempts',
-    'management_interest_report_release_attempts',
-    'management_original_region_report_release_attempts',
-    'management_follow_up_consent_report_release_attempts',
-    'management_report_snapshot_export_events',
-    'management_report_snapshot_replacements',
-    'management_original_region_report_snapshot_replacements',
-    'management_current_city_report_snapshot_replacements',
-    'management_interest_report_snapshot_replacements',
-    'management_follow_up_consent_ratio_report_snapshot_replacements',
-    'management_follow_up_consent_opt_in_versions'
-  ] LOOP
+  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
+      WHERE version = '0170_management_channel_week_v2_release') THEN
+    expected_relations := array_append(expected_relations,
+      'management_channel_week_v2_releases');
+  END IF;
+
+  FOREACH table_name IN ARRAY expected_relations LOOP
     object_oid := to_regclass('app_private.' || table_name);
     IF object_oid IS NULL OR NOT EXISTS (
       SELECT 1 FROM pg_attribute
@@ -82,8 +89,8 @@ BEGIN
   END LOOP;
 
   IF (SELECT count(*) FROM pg_trigger
-      WHERE tgfoid = helper AND NOT tgisinternal) <> 14 THEN
-    RAISE EXCEPTION '0102 trigger count drift';
+      WHERE tgfoid = helper AND NOT tgisinternal) <> cardinality(expected_relations) THEN
+    RAISE EXCEPTION '0102/0170 trigger count drift';
   END IF;
 
   IF NOT has_table_privilege(

@@ -3488,6 +3488,14 @@ MANUAL-190／TEST-201 只覆盖私有计算；既有生产、HTTP、UI 和发布
 [升级夹具](../../backend/database/fixtures/upgrade/0168_management_consent_week_v2_live.sql)从正常 0168 已发布旧报告建立基线，正式升级后逐项核对旧同 cutoff 计算、业务、快照详情、原发布回执和 checksum。
 MANUAL-191／TEST-202 覆盖私有计算，发布与 lineage 仍由 [#670](https://github.com/XavierOwen/tongxingzhe-app/issues/670) 跟踪。
 
+### 7.58 渠道周报 v2 独立发布存储（Issue #684）
+
+MANUAL-192／TEST-203 使用 [0170 发布夹具](../../backend/database/fixtures/0170_management_channel_week_v2_release.sql)核对正常 v1 快照、独立 v2 baseline、继任快照、blocked 回执及原请求精确重放。
+新版存储仅供数据库的信任角色使用。时区配置 revision 变化后，原快照可保留，后续比较生成 blocked 回执。
+
+[0169 升级夹具](../../backend/database/fixtures/shared/management_channel_week_v2_release_upgrade_seed.sql)先用正常入口保存 v1 快照，再按 [升级断言](../../backend/database/fixtures/shared/management_channel_week_v2_release_upgrade_assert.sql)验证旧计算、详情与回执。
+[组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)核对新版归档和共享请求登记被移除，最小完成记录与其他组织数据保留。完整 runner 重验 checksum，fresh 与独立恢复均执行结构检查和夹具。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

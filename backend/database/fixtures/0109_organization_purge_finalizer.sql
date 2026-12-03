@@ -51,6 +51,15 @@ UNION SELECT 'original_region_management_report_snapshot_replacement',replacemen
 UNION SELECT 'follow_up_consent_ratio_management_report_snapshot_replacement',replacement_request_id FROM app_private.management_follow_up_consent_ratio_report_snapshot_replacements WHERE project_id=(SELECT project_id FROM fixture_0109_project)
 UNION SELECT 'project-reporting-time-zone-change-request',change_request_id FROM app_private.project_reporting_time_zone_versions WHERE project_id=(SELECT project_id FROM fixture_0109_project)
 UNION SELECT 'management-follow-up-consent-opt-in-request',request_id FROM app_private.management_follow_up_consent_opt_in_versions WHERE project_id=(SELECT project_id FROM fixture_0109_project);
+DO $channel_week_v2_expected$
+BEGIN
+  IF to_regclass('app_private.management_channel_week_v2_releases') IS NOT NULL THEN
+    INSERT INTO fixture_0109_completion_expected
+    SELECT 'channel_management_report_week_v2_release',request_id
+    FROM fixture_0109_reports WHERE family='channel_week_v2';
+  END IF;
+END
+$channel_week_v2_expected$;
 
 CREATE FUNCTION pg_temp.expect_0109_failure(expected_state text,statement text)
 RETURNS void LANGUAGE plpgsql AS $function$
@@ -68,9 +77,11 @@ DO $fixture$
 DECLARE w uuid := (SELECT organization_workspace_id FROM fixture_0109_org);
   cycle uuid := (SELECT deletion_request_id FROM fixture_0109_cycle);
   table_name text;
+  expected_family_count integer := CASE
+    WHEN to_regclass('app_private.management_channel_week_v2_releases') IS NULL THEN 21 ELSE 22 END;
 BEGIN
-  IF (SELECT count(DISTINCT claim_family) FROM fixture_0109_completion_expected) <> 21 THEN
-    RAISE EXCEPTION '0109 seed does not exercise all 21 UUID completion families'; END IF;
+  IF (SELECT count(DISTINCT claim_family) FROM fixture_0109_completion_expected) <> expected_family_count THEN
+    RAISE EXCEPTION '0109 seed does not exercise all expected UUID completion families'; END IF;
   FOREACH table_name IN ARRAY ARRAY[
     'app_data.change_feed',
     'app_data.contact_answers',
@@ -161,6 +172,11 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM fixture_0109_org_rows WHERE relation_name=table_name) THEN
       RAISE EXCEPTION '0109 business fixture has no real row in %',table_name; END IF;
   END LOOP;
+  IF to_regclass('app_private.management_channel_week_v2_releases') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM fixture_0109_org_rows
+      WHERE relation_name='app_private.management_channel_week_v2_releases') THEN
+    RAISE EXCEPTION '0109 business fixture has no real row in app_private.management_channel_week_v2_releases';
+  END IF;
   PERFORM pg_temp.expect_0109_failure('22023','SELECT * FROM app_private.finalize_organization_purge_v1(NULL,NULL)');
   PERFORM pg_temp.expect_0109_failure('42501',format('SELECT * FROM app_private.finalize_organization_purge_v1(%L,%L)',
     (SELECT workspace_id FROM fixture_0109_people WHERE n=1),cycle));
@@ -277,6 +293,11 @@ BEGIN
       WHERE (claim_family,request_uuid) IN (SELECT claim_family,request_uuid FROM fixture_0109_completion_expected)
         AND purge_completed_at_utc IS DISTINCT FROM (SELECT purge_completed_at_utc FROM fixture_0109_completed)) THEN
     RAISE EXCEPTION '0109 exact completion UUIDs or single observation time drift'; END IF;
+  IF EXISTS (SELECT 1 FROM fixture_0109_completion_expected expected
+    WHERE expected.claim_family='channel_management_report_week_v2_release'
+      AND NOT app_private.organization_purge_request_completed_v1(expected.claim_family,expected.request_uuid)) THEN
+    RAISE EXCEPTION '0109 channel v2 purge tombstone is not recognized by the shared completion lookup';
+  END IF;
   FOR legacy IN SELECT * FROM (VALUES
     ('organization_creation_request_tombstones','request_id','organization-creation-request','organization-creation:v1'),
     ('organization_owner_transfer_request_tombstones','request_id','organization-owner-transfer-request','organization-owner-transfer:v1'),
