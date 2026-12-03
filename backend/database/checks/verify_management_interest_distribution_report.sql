@@ -232,6 +232,18 @@ BEGIN
   WHERE procedure_row.oid = to_regprocedure(
     'app_private.execute_management_interest_distribution_report_v1(uuid,text,timestamp with time zone)'
   );
+  IF to_regprocedure(
+    'app_private.build_management_interest_distribution_report_v1(uuid,jsonb,text,timestamptz,jsonb)'
+  ) IS NOT NULL THEN
+    IF function_definition NOT ILIKE '%canonicalize_management_interest_distribution_report_request_v1%'
+      OR function_definition NOT ILIKE '%build_management_interest_distribution_report_v1%'
+    THEN
+      RAISE EXCEPTION 'legacy interest executor is not routed to the shared builder';
+    END IF;
+    function_definition := function_definition || pg_get_functiondef(
+      'app_private.build_management_interest_distribution_report_v1(uuid,jsonb,text,timestamptz,jsonb)'::regprocedure
+    );
+  END IF;
   FOREACH routine_name IN ARRAY ARRAY[
     'projects',
     'workspaces',
@@ -371,3 +383,64 @@ BEGIN
   END IF;
 END
 $check$;
+
+DO $calendar_v2$
+DECLARE
+  context_function regprocedure := to_regprocedure(
+    'app_private.read_management_report_calendar_context_v2(uuid,timestamptz)'
+  );
+  builder regprocedure := to_regprocedure(
+    'app_private.build_management_interest_distribution_report_v1(uuid,jsonb,text,timestamptz,jsonb)'
+  );
+  calculator regprocedure := to_regprocedure(
+    'app_private.execute_management_interest_distribution_report_v2(uuid,timestamptz)'
+  );
+  interest_owner regrole := 'tongxingzhe_management_interest_report_reader'::regrole;
+  private_function regprocedure;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app_migrations.schema_migrations
+    WHERE version = '0167_management_interest_week_v2'
+  ) THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM app_private.management_report_definitions
+    WHERE report_id = 'contact_sessions_by_interest_level_two_periods'
+      AND report_version = 2
+      AND metric_id = 'interest_distribution'
+      AND metric_version = 1
+      AND dimension_key = 'interest_level'
+      AND period_grain = 'week'
+      AND comparison_period_count = 2
+      AND privacy_policy = 'management_interest_distribution_privacy_v1'
+      AND required_capability = 'view_anonymous_analytics'
+      AND period_boundary_id = 'iso_week_monday_v2'
+      AND query_fingerprint = 'management-report:contact_sessions_by_interest_level_two_periods:v2'
+  ) THEN
+    RAISE EXCEPTION 'interest calculator v2 definition is missing or changed';
+  END IF;
+
+  FOREACH private_function IN ARRAY ARRAY[context_function, builder, calculator] LOOP
+    IF private_function IS NULL
+      OR has_function_privilege('public', private_function, 'EXECUTE')
+      OR has_function_privilege('tongxingzhe_runtime', private_function, 'EXECUTE')
+      OR has_function_privilege('tongxingzhe_management_interest_snapshot_release_writer', private_function, 'EXECUTE')
+    THEN
+      RAISE EXCEPTION 'interest calculator v2 function missing or executable outside private calculation: %', private_function;
+    END IF;
+  END LOOP;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = builder AND proowner = interest_owner
+      AND NOT prosecdef AND provolatile = 's')
+    OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = calculator AND proowner = interest_owner
+      AND prosecdef AND provolatile = 's')
+    OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = context_function AND prosecdef
+      AND provolatile = 's' AND proconfig = ARRAY['search_path=pg_catalog'])
+    OR NOT has_function_privilege(interest_owner, context_function, 'EXECUTE')
+  THEN
+    RAISE EXCEPTION 'interest calculator v2 owner or calendar bridge drifted';
+  END IF;
+END
+$calendar_v2$;
