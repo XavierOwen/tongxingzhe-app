@@ -3526,6 +3526,12 @@ MANUAL-197／TEST-208 使用 [0175 回归夹具](../../backend/database/fixtures
 
 正式 runner 在 [0174 历史升级夹具](../../backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_seed.sql)中建立已有计划，应用 0175 后按 [升级断言](../../backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_assert.sql)检查旧行、生效时间和重放，并校验 checksum。fresh 与独立恢复重复回归。
 
+### 7.64 报告时区变更跨午夜跳时（Issue #696）
+
+MANUAL-198／TEST-209 使用 [0176 回归夹具](../../backend/database/fixtures/0176_project_reporting_time_zone_midnight_gap.sql)验证旧时区为 `America/Toronto` 时，在 `1919-03-31T04:45Z` 提交的新时区请求于 `05:00Z` 生效，比旧行为提前一周。恰在 `05:00Z` 提交仍排到下一周，已有重复午夜安排沿用原规则。 [ADR-0102](../adr/0102-project-reporting-time-zone-changes-use-the-old-zone-boundary.md)
+
+[0175 升级夹具](../../backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_seed.sql)先登记旧时区和旧版排到下一周的变更。应用 0176 后，[升级断言](../../backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_assert.sql)核对旧记录、原回执和 checksum 重放。fresh 和独立恢复重复正常变更回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

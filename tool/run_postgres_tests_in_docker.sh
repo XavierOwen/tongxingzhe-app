@@ -14979,6 +14979,41 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${personal_plan_gap_upgrade_replay}"
 echo '0174→0175 normal and failed old plan scenarios, preserved effective times, repaired derived calendar, exact replay, unchanged rows/catalog, and checksum replay: passed.'
 
+echo '验证 0175→0176 reporting time zone Toronto midnight-gap upgrade、旧排程和精确回执。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/reporting-time-zone-gap-upgrade-only && \
+   cp /workspace/backend/database/migrations/0176_project_reporting_time_zone_midnight_gap.sql \
+     /tmp/reporting-time-zone-gap-upgrade-only/ && \
+   test \"\$(find /tmp/reporting-time-zone-gap-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/reporting-time-zone-gap-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0175_reporting_zone_gap_assert_upgrade(); ROLLBACK;' >/dev/null
+reporting_zone_gap_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/reporting-time-zone-gap-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${reporting_zone_gap_upgrade_replay}" != \
+    *'已验证 0176_project_reporting_time_zone_midnight_gap（无需重复执行）'* ]] \
+  || [[ "${reporting_zone_gap_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0176 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0175_reporting_zone_gap_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${reporting_zone_gap_upgrade_replay}"
+echo '0175→0176 old approved schedule/read/replay, new adjusted boundary, unchanged rows/catalog and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
