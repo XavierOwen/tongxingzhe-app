@@ -78,6 +78,15 @@ BEGIN
   END IF;
 END
 $original_region_week_v2_expected$;
+DO $current_city_week_v2_expected$
+BEGIN
+  IF to_regclass('app_private.management_current_city_week_v2_releases') IS NOT NULL THEN
+    INSERT INTO fixture_0109_completion_expected
+    SELECT 'current_city_management_report_week_v2_release',request_id
+    FROM fixture_0109_reports WHERE family='current_city_week_v2';
+  END IF;
+END
+$current_city_week_v2_expected$;
 
 CREATE FUNCTION pg_temp.expect_0109_failure(expected_state text,statement text)
 RETURNS void LANGUAGE plpgsql AS $function$
@@ -98,7 +107,8 @@ DECLARE w uuid := (SELECT organization_workspace_id FROM fixture_0109_org);
   expected_family_count integer := 21
     + CASE WHEN to_regclass('app_private.management_channel_week_v2_releases') IS NULL THEN 0 ELSE 1 END
     + CASE WHEN to_regclass('app_private.management_interest_week_v2_releases') IS NULL THEN 0 ELSE 1 END
-    + CASE WHEN to_regclass('app_private.management_original_region_week_v2_releases') IS NULL THEN 0 ELSE 1 END;
+    + CASE WHEN to_regclass('app_private.management_original_region_week_v2_releases') IS NULL THEN 0 ELSE 1 END
+    + CASE WHEN to_regclass('app_private.management_current_city_week_v2_releases') IS NULL THEN 0 ELSE 1 END;
 BEGIN
   IF (SELECT count(DISTINCT claim_family) FROM fixture_0109_completion_expected) <> expected_family_count THEN
     RAISE EXCEPTION '0109 seed does not exercise all expected UUID completion families'; END IF;
@@ -201,6 +211,11 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM fixture_0109_org_rows
       WHERE relation_name='app_private.management_original_region_week_v2_releases') THEN
     RAISE EXCEPTION '0109 business fixture has no real row in app_private.management_original_region_week_v2_releases';
+  END IF;
+  IF to_regclass('app_private.management_current_city_week_v2_releases') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM fixture_0109_org_rows
+      WHERE relation_name='app_private.management_current_city_week_v2_releases') THEN
+    RAISE EXCEPTION '0109 business fixture has no real row in app_private.management_current_city_week_v2_releases';
   END IF;
   PERFORM pg_temp.expect_0109_failure('22023','SELECT * FROM app_private.finalize_organization_purge_v1(NULL,NULL)');
   PERFORM pg_temp.expect_0109_failure('42501',format('SELECT * FROM app_private.finalize_organization_purge_v1(%L,%L)',
@@ -333,6 +348,24 @@ BEGIN
     WHERE expected.claim_family='original_region_management_report_week_v2_release'
       AND NOT app_private.organization_purge_request_completed_v1(expected.claim_family,expected.request_uuid)) THEN
     RAISE EXCEPTION '0109 original-region v2 purge tombstone is not recognized by the shared completion lookup';
+  END IF;
+  IF EXISTS (SELECT 1 FROM fixture_0109_completion_expected expected
+    WHERE expected.claim_family='current_city_management_report_week_v2_release'
+      AND NOT app_private.organization_purge_request_completed_v1(expected.claim_family,expected.request_uuid)) THEN
+    RAISE EXCEPTION '0109 current-city v2 purge tombstone is not recognized by the shared completion lookup';
+  END IF;
+  IF to_regclass('app_private.management_current_city_week_v2_releases') IS NOT NULL THEN
+    EXECUTE $query$
+      SELECT EXISTS (SELECT 1 FROM app_private.management_current_city_week_v2_releases archive
+        JOIN fixture_0109_reports expected ON expected.family='current_city_week_v2'
+          AND expected.request_id=archive.release_request_id)
+        OR EXISTS (SELECT 1 FROM app_private.management_report_release_request_claims claim
+          JOIN fixture_0109_reports expected ON expected.family='current_city_week_v2'
+            AND expected.request_id=claim.release_request_id)
+    $query$ INTO archive_or_claim_retained;
+    IF archive_or_claim_retained THEN
+      RAISE EXCEPTION '0109 retained current-city v2 archive rows or shared request claims';
+    END IF;
   END IF;
   IF to_regclass('app_private.management_original_region_week_v2_releases') IS NOT NULL THEN
     EXECUTE $query$

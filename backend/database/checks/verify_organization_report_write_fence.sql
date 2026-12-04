@@ -77,6 +77,12 @@ BEGIN
       'management_original_region_week_v2_releases');
   END IF;
 
+  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
+      WHERE version = '0173_management_current_city_week_v2_release') THEN
+    expected_relations := array_append(expected_relations,
+      'management_current_city_week_v2_releases');
+  END IF;
+
   FOREACH table_name IN ARRAY expected_relations LOOP
     object_oid := to_regclass('app_private.' || table_name);
     IF object_oid IS NULL OR NOT EXISTS (
