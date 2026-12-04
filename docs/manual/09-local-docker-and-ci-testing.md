@@ -3532,6 +3532,12 @@ MANUAL-198／TEST-209 使用 [0176 回归夹具](../../backend/database/fixtures
 
 [0175 升级夹具](../../backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_seed.sql)先登记旧时区和旧版排到下一周的变更。应用 0176 后，[升级断言](../../backend/database/fixtures/shared/reporting_time_zone_gap_upgrade_assert.sql)核对旧记录、原回执和 checksum 重放。fresh 和独立恢复重复正常变更回归。
 
+### 7.65 个人计划与提醒文档统一使用 UTC（Issue #698）
+
+MANUAL-199／TEST-210 使用 [0177 回归夹具](../../backend/database/fixtures/0177_personal_action_plan_document_utc.sql)。真实 0176 中，1919 年的计划和提醒在 `Asia/Kathmandu` 连接中返回 `+05:41:16` 偏移，现有 Node 时间解析器拒绝。0177 核对 UTC 与 Kathmandu 连接中的文档和精确重放，调用后的连接时区保留。
+
+[0176 升级夹具](../../backend/database/fixtures/shared/personal_plan_document_utc_upgrade_seed.sql)保存已有计划、提醒及 UTC 文档。[升级断言](../../backend/database/fixtures/shared/personal_plan_document_utc_upgrade_assert.sql)核对原行、微秒、文档与重放，并在 checksum 重跑后重复核验。fresh 和独立恢复也运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
