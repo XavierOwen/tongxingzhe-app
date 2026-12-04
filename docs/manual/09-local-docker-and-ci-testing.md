@@ -3556,6 +3556,12 @@ MANUAL-202／TEST-213 使用 [0180 回归夹具](../../backend/database/fixtures
 
 [0179 升级夹具](../../backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_seed.sql)保存旧时区配置及回执。[升级断言](../../backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_assert.sql)核对原写入回执、精确状态及 checksum 重放。fresh 和独立恢复均运行正式回归。
 
+### 7.69 问卷题目 ID 首尾空格（Issue #706）
+
+MANUAL-203／TEST-214 使用 [0181 回归夹具](../../backend/database/fixtures/0181_questionnaire_publication_question_ids.sql)。真实 0180 发布 `" follow-up "` 后，按发布 ID 提交正常答案返回 `unknown_question:follow-up`。0181 在首次发布时拒绝这种 ID，改为 `"follow up"` 后可用原请求键发布并提交答案。
+
+[0180 升级夹具](../../backend/database/fixtures/shared/questionnaire_publication_question_ids_upgrade_seed.sql)保存带原始 ID 的旧版和回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_publication_question_ids_upgrade_assert.sql)核对旧定义、精确重放及新拒绝行为。fresh、checksum 和独立恢复按正式 runner 验证。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
