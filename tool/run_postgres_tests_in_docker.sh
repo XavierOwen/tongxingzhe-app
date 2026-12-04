@@ -15087,6 +15087,44 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${questionnaire_integer_range_upgrade_replay}"
 echo '0177→0178 impossible integer range rejection, corrected draft publication, old publication replay and checksum replay: passed.'
 
+echo '验证 0178→0179 questionnaire publication note upgrade, old null-note replay and checksum replay.'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_note_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/questionnaire-publication-note-upgrade-only && \
+   cp /workspace/backend/database/migrations/0179_questionnaire_publication_note_required.sql \
+     /tmp/questionnaire-publication-note-upgrade-only/ && \
+   test \"\$(find /tmp/questionnaire-publication-note-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/questionnaire-publication-note-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_note_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0178_questionnaire_publication_note_assert_upgrade(); ROLLBACK;' >/dev/null
+questionnaire_publication_note_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/questionnaire-publication-note-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${questionnaire_publication_note_upgrade_replay}" != \
+    *'已验证 0179_questionnaire_publication_note_required（无需重复执行）'* ]] \
+  || [[ "${questionnaire_publication_note_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0179 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_note_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0178_questionnaire_publication_note_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${questionnaire_publication_note_upgrade_replay}"
+echo '0178→0179 new null-note rejection without writes, old publication/read/replay and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 

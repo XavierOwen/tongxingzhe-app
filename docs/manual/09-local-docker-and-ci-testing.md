@@ -3544,6 +3544,12 @@ MANUAL-200／TEST-211 使用 [0178 回归夹具](../../backend/database/fixtures
 
 [0177 升级夹具](../../backend/database/fixtures/shared/questionnaire_integer_range_upgrade_seed.sql)保存旧发布、回执及待发布草稿。[升级断言](../../backend/database/fixtures/shared/questionnaire_integer_range_upgrade_assert.sql)核对存量、精确重放和新规则，以及 checksum 重跑。fresh 和独立恢复均运行正式回归。
 
+### 7.67 问卷发布说明（Issue #701）
+
+MANUAL-201／TEST-212 使用 [0179 回归夹具](../../backend/database/fixtures/0179_questionnaire_publication_note_required.sql)。真实 0178 接受缺少说明的发布并设为现行版本。0179 在创建新版本前返回 `22023`，补上说明可用原请求键重试。
+
+[0178 升级夹具](../../backend/database/fixtures/shared/questionnaire_publication_note_upgrade_seed.sql)保存旧空说明版本和原回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_publication_note_upgrade_assert.sql)核对其读取、重放及新拒绝行为，checksum 重跑后再次核对。fresh 和独立恢复均运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
