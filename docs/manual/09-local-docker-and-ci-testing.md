@@ -3538,6 +3538,12 @@ MANUAL-199／TEST-210 使用 [0177 回归夹具](../../backend/database/fixtures
 
 [0176 升级夹具](../../backend/database/fixtures/shared/personal_plan_document_utc_upgrade_seed.sql)保存已有计划、提醒及 UTC 文档。[升级断言](../../backend/database/fixtures/shared/personal_plan_document_utc_upgrade_assert.sql)核对原行、微秒、文档与重放，并在 checksum 重跑后重复核验。fresh 和独立恢复也运行正式回归。
 
+### 7.66 整数题发布范围（Issue #700）
+
+MANUAL-200／TEST-211 使用 [0178 回归夹具](../../backend/database/fixtures/0178_questionnaire_integer_publication_range.sql)。真实 0177 接受 `0.2` 到 `0.8` 的必填整数题，随后普通答卷拒绝两个相邻整数和范围内的小数。0178 在首次发布时返回 `22023`，原现行版本及草稿保留。修正同一草稿后可再次发布。范围内有负整数的整数题，以及同范围的小数题继续可发布、可答。
+
+[0177 升级夹具](../../backend/database/fixtures/shared/questionnaire_integer_range_upgrade_seed.sql)保存旧发布、回执及待发布草稿。[升级断言](../../backend/database/fixtures/shared/questionnaire_integer_range_upgrade_assert.sql)核对存量、精确重放和新规则，以及 checksum 重跑。fresh 和独立恢复均运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
