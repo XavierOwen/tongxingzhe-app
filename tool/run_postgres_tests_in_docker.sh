@@ -15049,6 +15049,44 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${personal_plan_document_utc_upgrade_replay}"
 echo '0176→0177 plan/reminder UTC read and replay, preserved microseconds/catalog and checksum replay: passed.'
 
+echo '验证 0177→0178 integer questionnaire range upgrade on its 0177 baseline clone.'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_integer_range_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/questionnaire-integer-range-upgrade-only && \
+   cp /workspace/backend/database/migrations/0178_questionnaire_integer_publication_range.sql \
+     /tmp/questionnaire-integer-range-upgrade-only/ && \
+   test \"\$(find /tmp/questionnaire-integer-range-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/questionnaire-integer-range-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_integer_range_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0177_questionnaire_integer_range_assert_upgrade(); ROLLBACK;' >/dev/null
+questionnaire_integer_range_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/questionnaire-integer-range-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${questionnaire_integer_range_upgrade_replay}" != \
+    *'已验证 0178_questionnaire_integer_publication_range（无需重复执行）'* ]] \
+  || [[ "${questionnaire_integer_range_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0178 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_integer_range_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0177_questionnaire_integer_range_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${questionnaire_integer_range_upgrade_replay}"
+echo '0177→0178 impossible integer range rejection, corrected draft publication, old publication replay and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
