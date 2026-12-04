@@ -3562,6 +3562,12 @@ MANUAL-203／TEST-214 使用 [0181 回归夹具](../../backend/database/fixtures
 
 [0180 升级夹具](../../backend/database/fixtures/shared/questionnaire_publication_question_ids_upgrade_seed.sql)保存带原始 ID 的旧版和回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_publication_question_ids_upgrade_assert.sql)核对旧定义、精确重放及新拒绝行为。fresh、checksum 和独立恢复按正式 runner 验证。
 
+### 7.70 新版报告计算的截止点精度（Issue #708）
+
+MANUAL-204／TEST-215 使用 [0182 回归夹具](../../backend/database/fixtures/0182_management_report_week_v2_cutoff_precision.sql)。真实 0181 把同一毫秒内相隔一微秒的两个计算截止点写成同一值，直接比较两份新版渠道报告会失败。0182 保留所传入的精确截止点，整毫秒仍输出三位小数，两个完成周和报告格保持原值。
+
+[0181 升级夹具](../../backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_seed.sql)用正常发布入口保存旧渠道报告快照及回执。[升级断言](../../backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_assert.sql)核对原快照、精确重放和新版计算，checksum 重跑后再次核对。fresh 和独立恢复均运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。
