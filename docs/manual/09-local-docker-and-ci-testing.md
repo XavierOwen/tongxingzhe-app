@@ -3502,6 +3502,12 @@ MANUAL-193／TEST-204 使用 [0171 发布夹具](../../backend/database/fixtures
 [0170 升级夹具](../../backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_seed.sql)先正常发布 v1，再按 [升级断言](../../backend/database/fixtures/shared/management_interest_week_v2_release_upgrade_assert.sql)核对旧详情和精确回执。
 [组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)同时核对渠道和兴趣 v2 两个归档的删除、共享请求登记移除及最小完成记录。
 
+### 7.60 原区域周报 v2 独立发布存储（Issue #688）
+
+MANUAL-194／TEST-205 使用 [0172 发布夹具](../../backend/database/fixtures/0172_management_original_region_week_v2_release.sql)核对获准的原区域 v2 快照及其确切来源树。空项目返回 blocked，保留原请求回执。
+[0171 升级夹具](../../backend/database/fixtures/shared/management_original_region_week_v2_release_upgrade_seed.sql)先用已发布的合成区域树生成普通 v1 报告，再用 [升级断言](../../backend/database/fixtures/shared/management_original_region_week_v2_release_upgrade_assert.sql)核对旧快照详情与原回执。
+[组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)同时检查渠道、兴趣和原区域新版归档及请求登记，并核对既有的最小完成记录。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

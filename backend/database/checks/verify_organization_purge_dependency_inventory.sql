@@ -473,6 +473,23 @@ BEGIN
 END
 $interest_week_v2$;
 
+DO $original_region_week_v2$
+BEGIN
+  IF to_regclass('app_private.management_original_region_week_v2_releases') IS NOT NULL THEN
+    INSERT INTO purge_inventory_expected_fk VALUES
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_actor_fk', 'app_data.app_users', 'a', 'FOREIGN KEY (requested_by_app_user_id) REFERENCES app_data.app_users(app_user_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_grant_fk', 'app_data.management_report_capability_grants', 'a', 'FOREIGN KEY (capability_grant_id) REFERENCES app_data.management_report_capability_grants(capability_grant_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_org_member_fk', 'app_data.organization_memberships', 'a', 'FOREIGN KEY (organization_membership_id) REFERENCES app_data.organization_memberships(organization_membership_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_prior_fk', 'app_private.management_original_region_week_v2_releases', 'a', 'FOREIGN KEY (project_id, prior_snapshot_id) REFERENCES app_private.management_original_region_week_v2_releases(project_id, snapshot_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_project_fk', 'app_data.projects', 'a', 'FOREIGN KEY (project_id) REFERENCES app_data.projects(project_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_project_member_fk', 'app_data.project_memberships', 'a', 'FOREIGN KEY (project_membership_id) REFERENCES app_data.project_memberships(project_membership_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_request_fk', 'app_private.management_report_release_request_claims', 'a', 'FOREIGN KEY (release_request_id) REFERENCES app_private.management_report_release_request_claims(release_request_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_workspace_fk', 'app_data.workspaces', 'a', 'FOREIGN KEY (organization_workspace_id) REFERENCES app_data.workspaces(workspace_id)'),
+      ('app_private.management_original_region_week_v2_releases', 'original_region_week_v2_zone_fk', 'app_private.project_reporting_time_zone_versions', 'a', 'FOREIGN KEY (project_id, reporting_time_zone_version_number) REFERENCES app_private.project_reporting_time_zone_versions(project_id, version_number)');
+  END IF;
+END
+$original_region_week_v2$;
+
 CREATE TEMP TABLE purge_inventory_expected_family (relation_name text PRIMARY KEY);
 INSERT INTO purge_inventory_expected_family VALUES
   ('app_private.organization_creation_request_claims'),

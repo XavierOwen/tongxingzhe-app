@@ -16,7 +16,8 @@ BEGIN
   FOR family IN
     SELECT * FROM (VALUES
       ('management_channel_week_v2_releases', 'channel_week_v2'),
-      ('management_interest_week_v2_releases', 'interest_week_v2')
+      ('management_interest_week_v2_releases', 'interest_week_v2'),
+      ('management_original_region_week_v2_releases', 'original_region_week_v2')
     ) AS expected(relation_name, contract_name)
   LOOP
     SELECT * INTO STRICT archive FROM pg_class
