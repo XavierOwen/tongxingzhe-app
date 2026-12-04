@@ -15014,6 +15014,41 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${reporting_zone_gap_upgrade_replay}"
 echo '0175→0176 old approved schedule/read/replay, new adjusted boundary, unchanged rows/catalog and checksum replay: passed.'
 
+echo '验证 0176→0177 personal plan/reminder UTC JSON upgrade、旧行和精确重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_document_utc_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/personal-plan-document-utc-upgrade-only && \
+   cp /workspace/backend/database/migrations/0177_personal_action_plan_document_utc.sql \
+     /tmp/personal-plan-document-utc-upgrade-only/ && \
+   test \"\$(find /tmp/personal-plan-document-utc-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/personal-plan-document-utc-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_document_utc_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0176_personal_plan_document_utc_assert_upgrade(); ROLLBACK;' >/dev/null
+personal_plan_document_utc_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/personal-plan-document-utc-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${personal_plan_document_utc_upgrade_replay}" != \
+    *'已验证 0177_personal_action_plan_document_utc（无需重复执行）'* ]] \
+  || [[ "${personal_plan_document_utc_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0177 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_document_utc_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0176_personal_plan_document_utc_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${personal_plan_document_utc_upgrade_replay}"
+echo '0176→0177 plan/reminder UTC read and replay, preserved microseconds/catalog and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 

@@ -553,6 +553,8 @@ document／save 两处分别传当前／requested weekday；签名和元数据�
 MANUAL-185／TEST-196 要求正式 0162 RED、真实升级、边界场次、fold／gap／普通对照、checksum 和独立恢复，见 [ADR-0212](./adr/0212-personal-action-plan-until-retains-configured-weekday.md)。
 
 Issue #694 以 0175 修正当地时间向前跨过午夜时，个人计划在调整后的周界到达前丢失当前周期的问题。按参考时刻的当地星期找到本周起始日期，比较前一周、本周和后一周的实际边界，取已到达的最晚边界。沿用原有跳时规则及已保存的生效时间。MANUAL-197／TEST-208 覆盖历史日期与正常写入。
+
+Issue #698 以 0177 固定个人计划和提醒数据库文档的时间戳为 UTC。连接采用 `Asia/Kathmandu` 时，旧文档可能把历史时间写成带秒的时差，现有 Node 时间解析器会拒绝。0177 只为两个文档函数设置 UTC，保留原有时间值、微秒、存储的版本和请求重放。MANUAL-199／TEST-210 覆盖历史文档和连接时区对照。
 只覆盖私有 PostgreSQL，不增加 runtime grant、生产、Backend／HTTP／UI 或通知入口。
 
 Issue #672 以 0164 保留时区数据升级后原已发布报告的读取：完整文档精确匹配既有 snapshot 及本 family approved 同值 provenance 时，四个严格 validator 使用已保存的 UTC periods，否则仍按当前 resolver 校验。
@@ -3971,6 +3973,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-207` | 0174 独立保存同意占比 v2 快照和回执，验证 opt-in 未启用时 blocked、开启后新请求 baseline、获准继任与原请求精确重放。真实 0173 升级保持 v1 详情和回执。fresh 与独立恢复验证五类归档及共享请求登记清除。 |
 | `TEST-208` | 真实 0174 在 Toronto 跨午夜跳时内返回空周期，新建与修改报 23502。0175 验证上一周期持续到原定边界、新计划可保存、修改在边界生效。实际旧 schema 升级保留业务行、已保存生效时间和函数元数据，并核对重放、checksum 和独立恢复。 |
 | `TEST-209` | 从实际旧 schema 复现 Toronto 午夜跳时后的请求晚一周生效。0176 用实际配置 writer 和 reader 验证下一旧时区周界，检查边界对照、旧配置及原回执重放、checksum 和独立恢复。 |
+| `TEST-210` | 真实 0176 从 Kathmandu 连接读取旧计划或提醒时输出 Node 拒绝的秒级时差。0177 比较 UTC 与 Kathmandu 的完整文档，涵盖普通读取、精确重放、时间戳微秒和连接设置，并验证真实升级、checksum 和独立恢复。 |
 
 ## 9. UI、视觉与可访问性
 
