@@ -3514,6 +3514,12 @@ MANUAL-195／TEST-206 使用 [0173 发布夹具](../../backend/database/fixtures
 [0172 升级夹具](../../backend/database/fixtures/shared/management_current_city_week_v2_release_upgrade_seed.sql)用历史 schema 发布普通 v1 报告，再用 [升级断言](../../backend/database/fixtures/shared/management_current_city_week_v2_release_upgrade_assert.sql)核对详情和原回执。
 [组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)覆盖新版快照及共享请求登记移除，最小完成记录保留。
 
+### 7.62 后续联系同意占比周报 v2 独立发布存储（Issue #692）
+
+MANUAL-196／TEST-207 使用 [0174 发布夹具](../../backend/database/fixtures/0174_management_consent_week_v2_release.sql)核对 opt-in 未开启时的回执、开启后的 baseline 和继任，以及早先 blocked 请求与已批准请求的精确重放。
+[0173 升级夹具](../../backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_seed.sql)保存普通 v1 快照，再用 [升级断言](../../backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_assert.sql)核对旧详情和原回执。
+[组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)核对五类新版归档与共享请求登记清除，同时保留最小完成记录。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

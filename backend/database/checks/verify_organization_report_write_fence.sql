@@ -59,29 +59,16 @@ BEGIN
     RAISE EXCEPTION '0102 workspace write-fence contract drift';
   END IF;
 
-  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
-      WHERE version = '0170_management_channel_week_v2_release') THEN
-    expected_relations := array_append(expected_relations,
-      'management_channel_week_v2_releases');
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
-      WHERE version = '0171_management_interest_week_v2_release') THEN
-    expected_relations := array_append(expected_relations,
-      'management_interest_week_v2_releases');
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
-      WHERE version = '0172_management_original_region_week_v2_release') THEN
-    expected_relations := array_append(expected_relations,
-      'management_original_region_week_v2_releases');
-  END IF;
-
-  IF EXISTS (SELECT 1 FROM app_migrations.schema_migrations
-      WHERE version = '0173_management_current_city_week_v2_release') THEN
-    expected_relations := array_append(expected_relations,
-      'management_current_city_week_v2_releases');
-  END IF;
+  SELECT expected_relations || coalesce(array_agg(v.table_name), ARRAY[]::text[])
+  INTO expected_relations
+  FROM (VALUES
+    ('management_channel_week_v2_releases', '0170_management_channel_week_v2_release'),
+    ('management_interest_week_v2_releases', '0171_management_interest_week_v2_release'),
+    ('management_original_region_week_v2_releases', '0172_management_original_region_week_v2_release'),
+    ('management_current_city_week_v2_releases', '0173_management_current_city_week_v2_release'),
+    ('management_consent_week_v2_releases', '0174_management_consent_week_v2_release')
+  ) AS v(table_name, version)
+  JOIN app_migrations.schema_migrations m USING (version);
 
   FOREACH table_name IN ARRAY expected_relations LOOP
     object_oid := to_regclass('app_private.' || table_name);
