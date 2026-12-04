@@ -15201,6 +15201,41 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${questionnaire_publication_question_ids_upgrade_replay}"
 echo '0180→0181 new spaced question ID rejection without writes, old definition/replay and checksum replay: passed.'
 
+echo '验证 0181→0182 report calendar v2 cutoff precision, archived report/receipt and checksum replay.'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/report-week-v2-cutoff-upgrade-only && \
+   cp /workspace/backend/database/migrations/0182_management_report_week_v2_cutoff_precision.sql \
+     /tmp/report-week-v2-cutoff-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/report-week-v2-cutoff-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+for report_cutoff_upgrade_pass in first checksum; do
+  if [[ "${report_cutoff_upgrade_pass}" == checksum ]]; then
+    report_cutoff_upgrade_replay="$(
+      docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+        --env MIGRATION_DIR=/tmp/report-week-v2-cutoff-upgrade-only \
+        "${container_name}" bash /workspace/tool/postgres_migrate.sh
+    )"
+    if [[ "${report_cutoff_upgrade_replay}" != \
+      *'已验证 0182_management_report_week_v2_cutoff_precision（无需重复执行）'* ]] \
+      || [[ "${report_cutoff_upgrade_replay}" == *'已执行 '* ]]; then
+      echo '0182 migration did not skip its checksum-verified replay.' >&2
+      exit 1
+    fi
+    printf '%s\n' "${report_cutoff_upgrade_replay}"
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" \
+    --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_assert.sql \
+    --command='BEGIN; SELECT public.fixture_0181_management_report_week_v2_cutoff_assert_upgrade(); ROLLBACK;' >/dev/null
+done
+echo '0181→0182 exact calendar v2 cutoffs, archived channel report/receipt and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
