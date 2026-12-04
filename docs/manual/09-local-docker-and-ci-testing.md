@@ -3550,6 +3550,12 @@ MANUAL-201／TEST-212 使用 [0179 回归夹具](../../backend/database/fixtures
 
 [0178 升级夹具](../../backend/database/fixtures/shared/questionnaire_publication_note_upgrade_seed.sql)保存旧空说明版本和原回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_publication_note_upgrade_assert.sql)核对其读取、重放及新拒绝行为，checksum 重跑后再次核对。fresh 和独立恢复均运行正式回归。
 
+### 7.68 报告时区状态的微秒精度（Issue #704）
+
+MANUAL-202／TEST-213 使用 [0180 回归夹具](../../backend/database/fixtures/0180_project_reporting_time_zone_read_precision.sql)。首次配置在 `.123456Z` 生效，`.123455Z` 读取仍待生效。0179 把两个参考时间都显示为 `.123Z`。0180 保留精确时间，并沿用整毫秒的三位输出。
+
+[0179 升级夹具](../../backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_seed.sql)保存旧时区配置及回执。[升级断言](../../backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_assert.sql)核对原写入回执、精确状态及 checksum 重放。fresh 和独立恢复均运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

@@ -15125,6 +15125,44 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${questionnaire_publication_note_upgrade_replay}"
 echo '0178→0179 new null-note rejection without writes, old publication/read/replay and checksum replay: passed.'
 
+echo '验证 0179→0180 reporting time zone read microsecond precision, legacy receipt and checksum replay.'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/reporting-zone-read-precision-upgrade-only && \
+   cp /workspace/backend/database/migrations/0180_project_reporting_time_zone_read_precision.sql \
+     /tmp/reporting-zone-read-precision-upgrade-only/ && \
+   test \"\$(find /tmp/reporting-zone-read-precision-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/reporting-zone-read-precision-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0179_reporting_zone_read_precision_assert_upgrade(); ROLLBACK;' >/dev/null
+reporting_zone_read_precision_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/reporting-zone-read-precision-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${reporting_zone_read_precision_upgrade_replay}" != \
+    *'已验证 0180_project_reporting_time_zone_read_precision（无需重复执行）'* ]] \
+  || [[ "${reporting_zone_read_precision_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0180 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/reporting_zone_read_precision_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0179_reporting_zone_read_precision_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${reporting_zone_read_precision_upgrade_replay}"
+echo '0179→0180 exact reference/effective/request read precision, legacy write replay and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
