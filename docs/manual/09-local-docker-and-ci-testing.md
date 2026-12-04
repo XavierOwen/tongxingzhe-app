@@ -3568,6 +3568,12 @@ MANUAL-204／TEST-215 使用 [0182 回归夹具](../../backend/database/fixtures
 
 [0181 升级夹具](../../backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_seed.sql)用正常发布入口保存旧渠道报告快照及回执。[升级断言](../../backend/database/fixtures/shared/management_report_week_v2_cutoff_upgrade_assert.sql)核对原快照、精确重放和新版计算，checksum 重跑后再次核对。fresh 和独立恢复均运行正式回归。
 
+### 7.71 已回答答案必须带真实值（Issue #710）
+
+MANUAL-205／TEST-216 使用 [0183 回归夹具](../../backend/database/fixtures/0183_questionnaire_answer_value_required.sql)。真实 0182 中，正常发布布尔题后，缺少 `value` 的已回答答案漏过复验并在提交时触发 `contact_answers_typed_shape_valid`；显式 null 则返回既有类型化拒绝。0183 在共享验证器中拒绝缺值，不改八题型的值、状态、显示规则或错误码。fixture 同时验证完整／不完整答案、提交、修订、v2／v3 草稿、false 和 0。
+
+[0182 升级夹具](../../backend/database/fixtures/shared/questionnaire_answer_value_upgrade_seed.sql)用正常入口保存旧发布回执、false 接触和已接受的缺值草稿。[升级断言](../../backend/database/fixtures/shared/questionnaire_answer_value_upgrade_assert.sql)在迁移及 checksum 重跑后核对业务行不变、旧发布与命令回执原样重放、新缺值请求不写入。v2 的旧请求只有在原命令字段、base revision 和 change feed 载荷完全匹配时才提前进入原草稿入口重放，原 envelope 检查不跳过，变更载荷或借用其他命令合同不能借此绕过复验。只改变两个函数的实现，默认参数表达式只忽略 PostgreSQL 重新解析带来的源码位置差异，其他属性及权限逐项核对。完整 runner 另验证空库重建及独立容器恢复；升级历史还需独立 dump／restore 后运行上述断言。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

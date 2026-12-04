@@ -15236,6 +15236,41 @@ for report_cutoff_upgrade_pass in first checksum; do
 done
 echo '0181→0182 exact calendar v2 cutoffs, archived channel report/receipt and checksum replay: passed.'
 
+echo '验证 0182→0183 questionnaire answer values, old draft receipts and checksum replay.'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_answer_value_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/questionnaire-answer-value-upgrade-only && \
+   cp /workspace/backend/database/migrations/0183_questionnaire_answer_value_required.sql \
+     /tmp/questionnaire-answer-value-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/questionnaire-answer-value-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+for answer_value_upgrade_pass in first checksum; do
+  if [[ "${answer_value_upgrade_pass}" == checksum ]]; then
+    answer_value_upgrade_replay="$(
+      docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+        --env MIGRATION_DIR=/tmp/questionnaire-answer-value-upgrade-only \
+        "${container_name}" bash /workspace/tool/postgres_migrate.sh
+    )"
+    if [[ "${answer_value_upgrade_replay}" != \
+      *'已验证 0183_questionnaire_answer_value_required（无需重复执行）'* ]] \
+      || [[ "${answer_value_upgrade_replay}" == *'已执行 '* ]]; then
+      echo '0183 migration did not skip its checksum-verified replay.' >&2
+      exit 1
+    fi
+    printf '%s\n' "${answer_value_upgrade_replay}"
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" \
+    --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/questionnaire_answer_value_upgrade_assert.sql \
+    --command='BEGIN; SELECT public.fixture_0182_questionnaire_answer_value_assert_upgrade(); ROLLBACK;' >/dev/null
+done
+echo '0182→0183 missing answer values rejected, old facts/publication/command receipts and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
