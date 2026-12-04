@@ -3520,6 +3520,12 @@ MANUAL-196／TEST-207 使用 [0174 发布夹具](../../backend/database/fixtures
 [0173 升级夹具](../../backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_seed.sql)保存普通 v1 快照，再用 [升级断言](../../backend/database/fixtures/shared/management_consent_week_v2_release_upgrade_assert.sql)核对旧详情和原回执。
 [组织清除夹具](../../backend/database/fixtures/0109_organization_purge_finalizer.sql)核对五类新版归档与共享请求登记清除，同时保留最小完成记录。
 
+### 7.63 个人计划跨午夜跳时（Issue #694）
+
+MANUAL-197／TEST-208 使用 [0175 回归夹具](../../backend/database/fixtures/0175_personal_action_plan_midnight_gap.sql)。以 `America/Toronto` 周一起始，1919-03-31 当地时钟从周日 23:29:59 跳到周一 00:30。参考时刻 04:45Z 仍属上一周期，05:00Z 起进入下一周期。真实 0174 中参考时刻的周期为 null，普通保存报 23502。0175 保留 PostgreSQL 缺失午夜的解释规则，并用上一周期覆盖该间隔。 [IANA Toronto 规则](https://data.iana.org/time-zones/tzdb/northamerica)
+
+正式 runner 在 [0174 历史升级夹具](../../backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_seed.sql)中建立已有计划，应用 0175 后按 [升级断言](../../backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_assert.sql)检查旧行、生效时间和重放，并校验 checksum。fresh 与独立恢复重复回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

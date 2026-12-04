@@ -14944,6 +14944,41 @@ docker exec "${container_name}" psql \
 printf '%s\n' "${consent_week_release_upgrade_replay}"
 echo '0173→0174 consent v2 storage, legacy v1 publication/read/replay and checksum: passed.'
 
+echo '验证 0174→0175 personal plan Toronto midnight-gap upgrade、旧计划和请求重放。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/personal-plan-midnight-gap-upgrade-only && \
+   cp /workspace/backend/database/migrations/0175_personal_action_plan_midnight_gap.sql \
+     /tmp/personal-plan-midnight-gap-upgrade-only/ && \
+   test \"\$(find /tmp/personal-plan-midnight-gap-upgrade-only \
+     -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')\" -eq 1"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/personal-plan-midnight-gap-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0174_personal_plan_gap_assert_upgrade(); ROLLBACK;' >/dev/null
+personal_plan_gap_upgrade_replay="$(
+  docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+    --env MIGRATION_DIR=/tmp/personal-plan-midnight-gap-upgrade-only \
+    "${container_name}" bash /workspace/tool/postgres_migrate.sh
+)"
+if [[ "${personal_plan_gap_upgrade_replay}" != \
+    *'已验证 0175_personal_action_plan_midnight_gap（无需重复执行）'* ]] \
+  || [[ "${personal_plan_gap_upgrade_replay}" == *'已执行 '* ]]; then
+  echo '0175 migration did not skip its checksum-verified replay.' >&2
+  exit 1
+fi
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/personal_plan_midnight_gap_upgrade_assert.sql \
+  --command='BEGIN; SELECT public.fixture_0174_personal_plan_gap_assert_upgrade(); ROLLBACK;' >/dev/null
+printf '%s\n' "${personal_plan_gap_upgrade_replay}"
+echo '0174→0175 normal and failed old plan scenarios, preserved effective times, repaired derived calendar, exact replay, unchanged rows/catalog, and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 

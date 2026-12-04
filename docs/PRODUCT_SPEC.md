@@ -551,6 +551,8 @@ Issue #669 以 0163 修正 Apia 跳过整日后，个人计划 until 与下一 s
 document／save 两处分别传当前／requested weekday；签名和元数据、旧两参数 helper 及 0162 helper 保留。
 旧行和已存 pending effective 不改写，旧错误 pending 仍可能延迟生效并阻止新修改；旧重放零写，派生 until 采用新计算。
 MANUAL-185／TEST-196 要求正式 0162 RED、真实升级、边界场次、fold／gap／普通对照、checksum 和独立恢复，见 [ADR-0212](./adr/0212-personal-action-plan-until-retains-configured-weekday.md)。
+
+Issue #694 以 0175 修正当地时间向前跨过午夜时，个人计划在调整后的周界到达前丢失当前周期的问题。按参考时刻的当地星期找到本周起始日期，比较前一周、本周和后一周的实际边界，取已到达的最晚边界。沿用原有跳时规则及已保存的生效时间。MANUAL-197／TEST-208 覆盖历史日期与正常写入。
 只覆盖私有 PostgreSQL，不增加 runtime grant、生产、Backend／HTTP／UI 或通知入口。
 
 Issue #672 以 0164 保留时区数据升级后原已发布报告的读取：完整文档精确匹配既有 snapshot 及本 family approved 同值 provenance 时，四个严格 validator 使用已保存的 UTC periods，否则仍按当前 resolver 校验。
@@ -3965,6 +3967,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-205` | 0172 独立保存原区域 v2 的批准快照和精确回执。来源树不可用时保存 blocked 并保持零快照。真实 0171 升级保留旧 v1 的受保护报告、详情与回执。fresh 与独立恢复验证归档清除及最小完成记录。 |
 | `TEST-206` | 0173 独立保存当前城市 v2 的批准快照和精确回执，覆盖已选目标树及其来源证据。真实 0172 升级保留普通 v1 详情与回执。fresh 与独立恢复验证归档清除及最小完成记录。 |
 | `TEST-207` | 0174 独立保存同意占比 v2 快照和回执，验证 opt-in 未启用时 blocked、开启后新请求 baseline、获准继任与原请求精确重放。真实 0173 升级保持 v1 详情和回执。fresh 与独立恢复验证五类归档及共享请求登记清除。 |
+| `TEST-208` | 真实 0174 在 Toronto 跨午夜跳时内返回空周期，新建与修改报 23502。0175 验证上一周期持续到原定边界、新计划可保存、修改在边界生效。实际旧 schema 升级保留业务行、已保存生效时间和函数元数据，并核对重放、checksum 和独立恢复。 |
 
 ## 9. UI、视觉与可访问性
 
