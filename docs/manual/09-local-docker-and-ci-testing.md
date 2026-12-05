@@ -3574,6 +3574,12 @@ MANUAL-205／TEST-216 使用 [0183 回归夹具](../../backend/database/fixtures
 
 [0182 升级夹具](../../backend/database/fixtures/shared/questionnaire_answer_value_upgrade_seed.sql)用正常入口保存旧发布回执、false 接触和已接受的缺值草稿。[升级断言](../../backend/database/fixtures/shared/questionnaire_answer_value_upgrade_assert.sql)在迁移及 checksum 重跑后核对业务行不变、旧发布与命令回执原样重放、新缺值请求不写入。v2 的旧请求只有在原命令字段、base revision 和 change feed 载荷完全匹配时才提前进入原草稿入口重放，原 envelope 检查不跳过，变更载荷或借用其他命令合同不能借此绕过复验。只改变两个函数的实现，默认参数表达式只忽略 PostgreSQL 重新解析带来的源码位置差异，其他属性及权限逐项核对。完整 runner 另验证空库重建及独立容器恢复；升级历史还需独立 dump／restore 后运行上述断言。
 
+### 7.72 答案必须带合法状态（Issue #712）
+
+MANUAL-206／TEST-217 使用 [0184 回归夹具](../../backend/database/fixtures/0184_questionnaire_answer_state_required.sql)。真实 0183 在可选布尔题上会漏过缺失或 JSON null 的 `state`，正常提交随后触发 `answer_state` 非空约束。0184 仅在共享验证器中补上 SQL NULL 检查，沿用 `invalid_answer_state:<questionId>`；五种合法状态、可选未回答、完整／草稿验证和既有重放合同不变。
+
+[0183 升级夹具](../../backend/database/fixtures/shared/questionnaire_answer_state_upgrade_seed.sql)通过正常入口保存问卷发布、false 接触、缺状态 v2 草稿和 null 状态 v3 草稿及其回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_answer_state_upgrade_assert.sql)验证迁移及 checksum 重跑后旧业务行和回执不变、新请求拒绝无写入。完整 runner 验证空库、权限、并发和独立恢复；升级历史还需独立 dump／restore 后核对旧回执和拒绝路径。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

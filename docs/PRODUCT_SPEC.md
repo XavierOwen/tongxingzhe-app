@@ -610,6 +610,8 @@ Issue #708 以 0182 让私有 v2 报告计算在结果中保留传入的精确�
 
 Issue #710 以 0183 拒绝标为已回答却缺少 `value` 的新答案，沿用 `answer_value_invalid:<questionId>`，不再漏过复验后抛出表约束异常。历史草稿、接触、问卷和回执不改写；v2 草稿入口仅对命令、载荷和原 change feed 完全匹配的既有请求保留重放，并沿用原 envelope 检查；v3 重放不变。MANUAL-205／TEST-216 覆盖八题型、完整与草稿验证、真实旧库升级及恢复。
 
+Issue #712 以 0184 让缺少或为 JSON null 的新答案状态返回既有 `invalid_answer_state:<questionId>`，不再漏过复验后触发 `answer_state` 非空约束。五种合法状态、可选题未回答、历史草稿及原回执沿用原合同。MANUAL-206／TEST-217 覆盖正常提交、修订、草稿、真实旧库升级和恢复。
+
 MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资格、来源分配、当前候选、历史应用或完整混合 split；runtime、Backend／HTTP／UI、scheduler、生产 active merge 与 #549 人工门槛不变。
 
 7EZ／#600 以 0137 增加项目关系 pending 的只读冲突预检。完整拟议映射绑定 known／pending 两指纹，当前关系指针再进入 resolution fingerprint；候选与同值事件均完整保留。无新表、事实、audit、context 或 fence 写入，不选定 current，不消费 payload，不提供完整 mixed split 或生产入口。
@@ -3992,6 +3994,7 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 | `TEST-214` | 真实 0180 可发布含首尾普通空格的题目 ID，正常答卷却找不到题目。0181 阻止该草稿首次发布，校正后可提交匹配答案。真实升级保留旧定义和精确重放，另覆盖 checksum 和独立恢复。 |
 | `TEST-215` | 真实 0181 将相隔一微秒的两份新版计算结果记为同一截止点，渠道比较拒绝该报告对。0182 保留精确截止点和整毫秒格式，渠道比较通过。真实升级保留存量快照和原回执，另覆盖 checksum 和独立恢复。 |
 | `TEST-216` | 真实 0182 的缺值布尔答案漏过复验，提交抛出 23514；显式 null 正常拒绝、false 正常接受。0183 验证八题型的缺值与 null 均返回既有拒绝且不写入，false、0 和正常答案仍可保存。真实升级保留旧缺值草稿、接触、发布及命令回执，另覆盖 checksum 和独立恢复。 |
+| `TEST-217` | 真实 0183 的可选题答案缺少状态或状态为 JSON null 时漏过复验，提交抛出 23502。0184 沿用非法状态拒绝且不写入，五种合法状态和 false 不变。真实升级保留旧缺状态／null 状态草稿、接触、发布及原回执，另覆盖 checksum 和独立恢复。 |
 
 ## 9. UI、视觉与可访问性
 
