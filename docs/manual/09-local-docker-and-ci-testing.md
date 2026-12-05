@@ -3580,6 +3580,12 @@ MANUAL-206／TEST-217 使用 [0184 回归夹具](../../backend/database/fixtures
 
 [0183 升级夹具](../../backend/database/fixtures/shared/questionnaire_answer_state_upgrade_seed.sql)通过正常入口保存问卷发布、false 接触、缺状态 v2 草稿和 null 状态 v3 草稿及其回执。[升级断言](../../backend/database/fixtures/shared/questionnaire_answer_state_upgrade_assert.sql)验证迁移及 checksum 重跑后旧业务行和回执不变、新请求拒绝无写入。完整 runner 验证空库、权限、并发和独立恢复；升级历史还需独立 dump／restore 后核对旧回执和拒绝路径。
 
+### 7.73 问卷首次发布的预期 revision（Issue #714）
+
+MANUAL-207／TEST-218 使用 [0185 回归夹具](../../backend/database/fixtures/0185_questionnaire_publication_expected_revision.sql)。首次发布缺失 revision 返回 `22023`，使用旧 revision 返回 `40001`。两次拒绝均保留草稿和现行版本。使用当前 revision 可用同一请求键发布。
+
+[0184 升级夹具](../../backend/database/fixtures/shared/questionnaire_publication_expected_revision_upgrade_seed.sql)用正常入口建立旧发布和待发布草稿。[升级断言](../../backend/database/fixtures/shared/questionnaire_publication_expected_revision_upgrade_assert.sql)在 0185 迁移和 checksum 重跑后核对旧业务行、发布读取及回执重放。空库与独立恢复均运行正式回归。
+
 ### 11.1 先区分项目失败与平台故障
 
 项目失败通常发生在 checkout 之后。日志会显示仓库命令、测试断言、编译器或数据库返回的具体错误。

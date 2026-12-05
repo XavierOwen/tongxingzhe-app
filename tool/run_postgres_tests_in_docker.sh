@@ -15306,6 +15306,41 @@ for answer_state_upgrade_pass in first checksum; do
 done
 echo '0183→0184 missing/null answer states rejected, old facts/publication/draft receipts and checksum replay: passed.'
 
+echo '验证 0184→0185 首次发布的预期 revision、历史回执和 checksum 重跑。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" \
+  --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_expected_revision_upgrade_seed.sql >/dev/null
+docker exec "${container_name}" sh -ceu \
+  "mkdir /tmp/questionnaire-publication-expected-revision-upgrade-only && \
+   cp /workspace/backend/database/migrations/0185_questionnaire_publication_expected_revision.sql \
+     /tmp/questionnaire-publication-expected-revision-upgrade-only/"
+docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+  --env MIGRATION_DIR=/tmp/questionnaire-publication-expected-revision-upgrade-only \
+  "${container_name}" bash /workspace/tool/postgres_migrate.sh
+for publication_revision_upgrade_pass in first checksum; do
+  if [[ "${publication_revision_upgrade_pass}" == checksum ]]; then
+    publication_revision_upgrade_replay="$(
+      docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+        --env MIGRATION_DIR=/tmp/questionnaire-publication-expected-revision-upgrade-only \
+        "${container_name}" bash /workspace/tool/postgres_migrate.sh
+    )"
+    if [[ "${publication_revision_upgrade_replay}" != \
+      *'已验证 0185_questionnaire_publication_expected_revision（无需重复执行）'* ]] \
+      || [[ "${publication_revision_upgrade_replay}" == *'已执行 '* ]]; then
+      echo '0185 migration did not skip its checksum-verified replay.' >&2
+      exit 1
+    fi
+    printf '%s\n' "${publication_revision_upgrade_replay}"
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" \
+    --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_expected_revision_upgrade_assert.sql \
+    --command='BEGIN; SELECT public.fixture_0184_questionnaire_revision_assert_upgrade(); ROLLBACK;' >/dev/null
+done
+echo '0184→0185 questionnaire publication revision, historical receipt and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
