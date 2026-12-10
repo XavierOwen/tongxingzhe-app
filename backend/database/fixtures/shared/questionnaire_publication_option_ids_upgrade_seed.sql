@@ -54,10 +54,19 @@ BEGIN
     WHEN '0189_questionnaire_text_answer_whitespace' THEN
       legacy_option_id := 'remote';
       request_note := E'\t' || U&'\00A0';
+    WHEN '0190_questionnaire_publication_note_whitespace' THEN
+      definition := '[{
+        "question_id":"follow-up","position":1,"prompt":"Weight?",
+        "type":"number","number_kind":"decimal","minimum":0,"maximum":100,
+        "required":true,"allow_unknown":false,"allow_refused":false,"allow_not_applicable":false
+      }]';
+      definition := jsonb_set(definition, '{0,unit}', to_jsonb(U&'\00A0'::text));
     ELSE RAISE EXCEPTION 'unexpected questionnaire publication upgrade baseline: %', baseline;
   END CASE;
-  definition := jsonb_set(definition, '{0,options,0,option_id}', to_jsonb(legacy_option_id));
-  definition := jsonb_set(definition, '{0,options,0,label}', to_jsonb(legacy_option_label));
+  IF legacy_option_id IS NOT NULL THEN
+    definition := jsonb_set(definition, '{0,options,0,option_id}', to_jsonb(legacy_option_id));
+    definition := jsonb_set(definition, '{0,options,0,label}', to_jsonb(legacy_option_label));
+  END IF;
 
   SELECT * INTO STRICT owner_context
   FROM app_data.bootstrap_personal_context('https://synthetic-questionnaire-id-' || split_part(baseline, '_', 1) || '.example.test', 'owner');
@@ -79,7 +88,15 @@ BEGIN
     RAISE EXCEPTION 'questionnaire upgrade seed did not save the legacy publication note';
   END IF;
 
-  IF NOT EXISTS (
+  IF legacy_option_id IS NULL THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM app_data.questionnaire_questions AS saved
+      WHERE saved.questionnaire_version_id = version_id AND saved.question_id = 'follow-up'
+        AND saved.unit = definition#>>'{0,unit}'
+    ) THEN
+      RAISE EXCEPTION 'questionnaire upgrade seed did not save the legacy number unit';
+    END IF;
+  ELSIF NOT EXISTS (
     SELECT 1 FROM app_data.questionnaire_options AS saved
     WHERE saved.questionnaire_version_id = version_id AND saved.question_id = 'follow-up'
       AND saved.option_id = legacy_option_id AND saved.label = legacy_option_label
