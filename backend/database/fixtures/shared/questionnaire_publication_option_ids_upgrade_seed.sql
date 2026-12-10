@@ -24,6 +24,7 @@ DO $seed$
 DECLARE
   baseline constant text := current_setting('fixture.questionnaire_baseline');
   legacy_option_id text;
+  legacy_option_label text := 'On site';
   owner_context record;
   draft jsonb;
   published_draft jsonb;
@@ -40,14 +41,18 @@ DECLARE
   }]';
 BEGIN
   IF (SELECT max(version) FROM app_migrations.schema_migrations) IS DISTINCT FROM baseline THEN
-    RAISE EXCEPTION 'questionnaire ID upgrade fixture requires the applied % baseline', baseline;
+    RAISE EXCEPTION 'questionnaire publication upgrade fixture requires the applied % baseline', baseline;
   END IF;
   CASE baseline
     WHEN '0185_questionnaire_publication_expected_revision' THEN legacy_option_id := ' on site ';
     WHEN '0186_questionnaire_publication_option_ids' THEN legacy_option_id := E'\ton site';
-    ELSE RAISE EXCEPTION 'unexpected questionnaire ID upgrade baseline: %', baseline;
+    WHEN '0187_questionnaire_publication_id_whitespace' THEN
+      legacy_option_id := 'remote';
+      legacy_option_label := U&'\00A0';
+    ELSE RAISE EXCEPTION 'unexpected questionnaire publication upgrade baseline: %', baseline;
   END CASE;
   definition := jsonb_set(definition, '{0,options,0,option_id}', to_jsonb(legacy_option_id));
+  definition := jsonb_set(definition, '{0,options,0,label}', to_jsonb(legacy_option_label));
 
   SELECT * INTO STRICT owner_context
   FROM app_data.bootstrap_personal_context('https://synthetic-questionnaire-id-' || split_part(baseline, '_', 1) || '.example.test', 'owner');
@@ -68,9 +73,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM app_data.questionnaire_options AS saved
     WHERE saved.questionnaire_version_id = version_id AND saved.question_id = 'follow-up'
-      AND saved.option_id = legacy_option_id
+      AND saved.option_id = legacy_option_id AND saved.label = legacy_option_label
   ) THEN
-    RAISE EXCEPTION 'questionnaire ID upgrade seed did not save the legacy option ID';
+    RAISE EXCEPTION 'questionnaire publication upgrade seed did not save the legacy option fields';
   END IF;
 
   SELECT result.questionnaire_definition INTO STRICT read_document

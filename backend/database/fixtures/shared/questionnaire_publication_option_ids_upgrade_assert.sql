@@ -20,7 +20,7 @@ BEGIN
   IF (SELECT max(version) FROM app_migrations.schema_migrations)
     IS DISTINCT FROM current_setting('fixture.questionnaire_migration')
     OR pg_temp.fixture_database_state() IS DISTINCT FROM expected.business_state THEN
-    RAISE EXCEPTION 'questionnaire ID upgrade did not preserve pre-existing business rows';
+    RAISE EXCEPTION 'questionnaire publication upgrade did not preserve pre-existing business rows';
   END IF;
 
   SELECT result.questionnaire_definition INTO STRICT read_document
@@ -42,7 +42,7 @@ BEGIN
     OR receipt_document IS DISTINCT FROM expected.receipt
     OR draft_document IS DISTINCT FROM expected.pending_draft
     OR pg_temp.fixture_database_state() IS DISTINCT FROM expected.business_state THEN
-    RAISE EXCEPTION 'questionnaire ID upgrade changed the historical questionnaire, receipt, replay, or pending draft';
+    RAISE EXCEPTION 'questionnaire publication upgrade changed the historical questionnaire, receipt, replay, or pending draft';
   END IF;
 END
 $assert$;
