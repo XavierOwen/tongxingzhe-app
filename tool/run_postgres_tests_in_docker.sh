@@ -15381,6 +15381,37 @@ for questionnaire_migration in \
   questionnaire_baseline="${questionnaire_migration}"
 done
 
+echo '验证 0188→0189 保留历史文本答案、草稿、回执和 checksum 重跑。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=seed_0188_text_answer_history=1 \
+  --file=/workspace/backend/database/fixtures/0189_questionnaire_text_answer_whitespace.sql >/dev/null
+docker exec "${container_name}" mkdir /tmp/questionnaire-text-answer-upgrade
+docker exec "${container_name}" cp /workspace/backend/database/migrations/0189_questionnaire_text_answer_whitespace.sql \
+  /tmp/questionnaire-text-answer-upgrade/
+for text_answer_pass in first checksum; do
+  text_answer_output="$(
+    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+      --env MIGRATION_DIR=/tmp/questionnaire-text-answer-upgrade \
+      "${container_name}" bash /workspace/tool/postgres_migrate.sh
+  )"
+  printf '%s\n' "${text_answer_output}"
+  if [[ "${text_answer_pass}" == checksum && (
+    "${text_answer_output}" != *'已验证 0189_questionnaire_text_answer_whitespace（无需重复执行）'* \
+    || "${text_answer_output}" == *'已执行 '*
+  ) ]]; then
+    echo '0189 migration did not skip its checksum-verified replay.' >&2
+    exit 1
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/questionnaire_text_answer_whitespace_upgrade.sql >/dev/null
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/0189_questionnaire_text_answer_whitespace.sql >/dev/null
+done
+echo '0188→0189 questionnaire text answers, historical receipt and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
