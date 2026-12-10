@@ -15487,6 +15487,35 @@ for channel_detail_pass in first checksum; do
 done
 echo '0192→0193 contact channel details, historical receipt and checksum replay: passed.'
 
+echo '验证 0193→0194 保留接触时间历史和回执，并按时刻比较更正。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=seed_0193_time_history=1 \
+  --file=/workspace/backend/database/fixtures/0194_contact_revision_time_equivalence.sql >/dev/null
+docker exec "${container_name}" mkdir /tmp/contact-revision-time-upgrade
+docker exec "${container_name}" cp /workspace/backend/database/migrations/0194_contact_revision_time_equivalence.sql \
+  /tmp/contact-revision-time-upgrade/
+for revision_time_pass in first checksum; do
+  revision_time_output="$(
+    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+      --env MIGRATION_DIR=/tmp/contact-revision-time-upgrade \
+      "${container_name}" bash /workspace/tool/postgres_migrate.sh
+  )"
+  printf '%s\n' "${revision_time_output}"
+  if [[ "${revision_time_pass}" == checksum && (
+    "${revision_time_output}" != *'已验证 0194_contact_revision_time_equivalence（无需重复执行）'* \
+    || "${revision_time_output}" == *'已执行 '*
+  ) ]]; then
+    echo '0194 migration did not skip its checksum-verified replay.' >&2
+    exit 1
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --set=check_0193_time_history=1 \
+    --file=/workspace/backend/database/fixtures/0194_contact_revision_time_equivalence.sql >/dev/null
+done
+echo '0193→0194 contact time equivalence, historical receipts and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
