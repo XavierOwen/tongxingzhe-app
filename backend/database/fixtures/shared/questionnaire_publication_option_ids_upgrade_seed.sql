@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS public.fixture_questionnaire_id_upgrades (
   draft_id uuid NOT NULL,
   revision integer NOT NULL,
   version_id uuid NOT NULL,
+  request_note text NOT NULL,
   published_questionnaire jsonb NOT NULL,
   publication jsonb NOT NULL,
   receipt jsonb NOT NULL,
@@ -24,6 +25,7 @@ DO $seed$
 DECLARE
   baseline constant text := current_setting('fixture.questionnaire_baseline');
   legacy_option_id text;
+  request_note text := 'Existing choice publication';
   legacy_option_label text := 'On site';
   owner_context record;
   draft jsonb;
@@ -49,6 +51,9 @@ BEGIN
     WHEN '0187_questionnaire_publication_id_whitespace' THEN
       legacy_option_id := 'remote';
       legacy_option_label := U&'\00A0';
+    WHEN '0189_questionnaire_text_answer_whitespace' THEN
+      legacy_option_id := 'remote';
+      request_note := E'\t' || U&'\00A0';
     ELSE RAISE EXCEPTION 'unexpected questionnaire publication upgrade baseline: %', baseline;
   END CASE;
   definition := jsonb_set(definition, '{0,options,0,option_id}', to_jsonb(legacy_option_id));
@@ -66,9 +71,13 @@ BEGIN
   SELECT result.publication INTO STRICT published FROM app_data.publish_questionnaire_draft(
     owner_context.app_user_id, owner_context.workspace_id, owner_context.project_id,
     (published_draft->>'draft_id')::uuid, (published_draft->>'revision')::integer,
-    'historical-option-publication', 'Existing choice publication'
+    'historical-option-publication', request_note
   ) AS result;
   version_id := (published#>>'{summary,questionnaire_version_id}')::uuid;
+
+  IF published#>>'{summary,publication_note}' IS DISTINCT FROM request_note THEN
+    RAISE EXCEPTION 'questionnaire upgrade seed did not save the legacy publication note';
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM app_data.questionnaire_options AS saved
@@ -97,7 +106,7 @@ BEGIN
     baseline,
     owner_context.app_user_id, owner_context.workspace_id, owner_context.project_id,
     (published_draft->>'draft_id')::uuid, (published_draft->>'revision')::integer, version_id,
-    read_document, published, receipt, pending_draft, pg_temp.fixture_database_state()
+    request_note, read_document, published, receipt, pending_draft, pg_temp.fixture_database_state()
   );
 END
 $seed$;
