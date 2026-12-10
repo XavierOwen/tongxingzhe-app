@@ -15422,6 +15422,8 @@ echo '0188→0189 questionnaire text answers, historical receipt and checksum re
 echo '验证 0189→0190 出版说明与历史回执。'
 run_questionnaire_publication_upgrade 0189_questionnaire_text_answer_whitespace \
   0190_questionnaire_publication_note_whitespace
+run_questionnaire_publication_upgrade 0190_questionnaire_publication_note_whitespace \
+  0191_questionnaire_number_unit_whitespace
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
