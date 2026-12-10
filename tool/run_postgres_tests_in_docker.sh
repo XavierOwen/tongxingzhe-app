@@ -15425,6 +15425,37 @@ run_questionnaire_publication_upgrade 0189_questionnaire_text_answer_whitespace 
 run_questionnaire_publication_upgrade 0190_questionnaire_publication_note_whitespace \
   0191_questionnaire_number_unit_whitespace
 
+echo '验证 0191→0192 保留历史接触修订原因、回执和 checksum 重跑。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=seed_0191_reason_history=1 \
+  --file=/workspace/backend/database/fixtures/0192_contact_revision_reason_whitespace.sql >/dev/null
+docker exec "${container_name}" mkdir /tmp/contact-revision-reason-upgrade
+docker exec "${container_name}" cp /workspace/backend/database/migrations/0192_contact_revision_reason_whitespace.sql \
+  /tmp/contact-revision-reason-upgrade/
+for revision_reason_pass in first checksum; do
+  revision_reason_output="$(
+    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+      --env MIGRATION_DIR=/tmp/contact-revision-reason-upgrade \
+      "${container_name}" bash /workspace/tool/postgres_migrate.sh
+  )"
+  printf '%s\n' "${revision_reason_output}"
+  if [[ "${revision_reason_pass}" == checksum && (
+    "${revision_reason_output}" != *'已验证 0192_contact_revision_reason_whitespace（无需重复执行）'* \
+    || "${revision_reason_output}" == *'已执行 '*
+  ) ]]; then
+    echo '0192 migration did not skip its checksum-verified replay.' >&2
+    exit 1
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/contact_revision_reason_whitespace_upgrade.sql >/dev/null
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/0192_contact_revision_reason_whitespace.sql >/dev/null
+done
+echo '0191→0192 contact revision reasons, historical receipt and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
