@@ -15516,6 +15516,35 @@ for revision_time_pass in first checksum; do
 done
 echo '0193→0194 contact time equivalence, historical receipts and checksum replay: passed.'
 
+echo '验证 0194→0195 保留多选原顺序和回执，并按选项集合比较更正。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=seed_0194_choice_history=1 \
+  --file=/workspace/backend/database/fixtures/0195_contact_revision_multichoice_equivalence.sql >/dev/null
+docker exec "${container_name}" mkdir /tmp/contact-revision-choice-upgrade
+docker exec "${container_name}" cp /workspace/backend/database/migrations/0195_contact_revision_multichoice_equivalence.sql \
+  /tmp/contact-revision-choice-upgrade/
+for revision_choice_pass in first checksum; do
+  revision_choice_output="$(
+    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+      --env MIGRATION_DIR=/tmp/contact-revision-choice-upgrade \
+      "${container_name}" bash /workspace/tool/postgres_migrate.sh
+  )"
+  printf '%s\n' "${revision_choice_output}"
+  if [[ "${revision_choice_pass}" == checksum && (
+    "${revision_choice_output}" != *'已验证 0195_contact_revision_multichoice_equivalence（无需重复执行）'* \
+    || "${revision_choice_output}" == *'已执行 '*
+  ) ]]; then
+    echo '0195 migration did not skip its checksum-verified replay.' >&2
+    exit 1
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --set=check_0194_choice_history=1 \
+    --file=/workspace/backend/database/fixtures/0195_contact_revision_multichoice_equivalence.sql >/dev/null
+done
+echo '0194→0195 contact multi-choice equivalence, historical receipts and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
