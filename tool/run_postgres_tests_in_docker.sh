@@ -15341,39 +15341,44 @@ for publication_revision_upgrade_pass in first checksum; do
 done
 echo '0184→0185 questionnaire publication revision, historical receipt and checksum replay: passed.'
 
-echo '验证 0185→0186 保留历史问卷选项 ID、发布回执和 checksum 重跑。'
-docker exec "${container_name}" psql \
-  -U postgres -d "${personal_target_pair_upgrade_database}" \
-  --no-psqlrc --set=ON_ERROR_STOP=1 \
-  --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_option_ids_upgrade_seed.sql >/dev/null
-docker exec "${container_name}" sh -ceu \
-  "mkdir /tmp/questionnaire-option-ids-upgrade-only && \
-   cp /workspace/backend/database/migrations/0186_questionnaire_publication_option_ids.sql \
-     /tmp/questionnaire-option-ids-upgrade-only/"
-for option_ids_upgrade_pass in first checksum; do
-  option_ids_upgrade_output="$(
-    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
-      --env MIGRATION_DIR=/tmp/questionnaire-option-ids-upgrade-only \
-      "${container_name}" bash /workspace/tool/postgres_migrate.sh
-  )"
-  printf '%s\n' "${option_ids_upgrade_output}"
-  if [[ "${option_ids_upgrade_pass}" == checksum && (
-    "${option_ids_upgrade_output}" != *'已验证 0186_questionnaire_publication_option_ids（无需重复执行）'* \
-    || "${option_ids_upgrade_output}" == *'已执行 '*
-  ) ]]; then
-    echo '0186 migration did not skip its checksum-verified replay.' >&2
-    exit 1
-  fi
+questionnaire_baseline='0185_questionnaire_publication_expected_revision'
+for questionnaire_migration in \
+  0186_questionnaire_publication_option_ids \
+  0187_questionnaire_publication_id_whitespace; do
+  echo "验证 ${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} 保留历史问卷 ID、发布回执和 checksum 重跑。"
   docker exec "${container_name}" psql \
-    -U postgres -d "${personal_target_pair_upgrade_database}" \
-    --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_option_ids_upgrade_assert.sql >/dev/null
-  docker exec "${container_name}" psql \
-    -U postgres -d "${personal_target_pair_upgrade_database}" \
-    --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --file=/workspace/backend/database/fixtures/0186_questionnaire_publication_option_ids.sql >/dev/null
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --set="questionnaire_baseline=${questionnaire_baseline}" \
+    --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_option_ids_upgrade_seed.sql >/dev/null
+  questionnaire_migration_dir="/tmp/questionnaire-id-${questionnaire_migration%%_*}"
+  docker exec "${container_name}" mkdir "${questionnaire_migration_dir}"
+  docker exec "${container_name}" cp "/workspace/backend/database/migrations/${questionnaire_migration}.sql" \
+    "${questionnaire_migration_dir}/"
+  for questionnaire_upgrade_pass in first checksum; do
+    questionnaire_upgrade_output="$(
+      docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+        --env MIGRATION_DIR="${questionnaire_migration_dir}" \
+        "${container_name}" bash /workspace/tool/postgres_migrate.sh
+    )"
+    printf '%s\n' "${questionnaire_upgrade_output}"
+    if [[ "${questionnaire_upgrade_pass}" == checksum && (
+      "${questionnaire_upgrade_output}" != *"已验证 ${questionnaire_migration}（无需重复执行）"* \
+      || "${questionnaire_upgrade_output}" == *'已执行 '*
+    ) ]]; then
+      echo "${questionnaire_migration} did not skip its checksum-verified replay." >&2
+      exit 1
+    fi
+    docker exec "${container_name}" psql \
+      -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+      --set="questionnaire_baseline=${questionnaire_baseline}" --set="questionnaire_migration=${questionnaire_migration}" \
+      --file=/workspace/backend/database/fixtures/shared/questionnaire_publication_option_ids_upgrade_assert.sql >/dev/null
+    docker exec "${container_name}" psql \
+      -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+      --file="/workspace/backend/database/fixtures/${questionnaire_migration}.sql" >/dev/null
+  done
+  echo "${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} questionnaire IDs, historical receipt and checksum replay: passed."
+  questionnaire_baseline="${questionnaire_migration}"
 done
-echo '0185→0186 questionnaire option IDs, historical receipt and checksum replay: passed.'
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
