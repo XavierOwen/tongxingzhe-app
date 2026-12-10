@@ -15344,8 +15344,9 @@ echo '0184→0185 questionnaire publication revision, historical receipt and che
 questionnaire_baseline='0185_questionnaire_publication_expected_revision'
 for questionnaire_migration in \
   0186_questionnaire_publication_option_ids \
-  0187_questionnaire_publication_id_whitespace; do
-  echo "验证 ${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} 保留历史问卷 ID、发布回执和 checksum 重跑。"
+  0187_questionnaire_publication_id_whitespace \
+  0188_questionnaire_publication_display_text; do
+  echo "验证 ${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} 保留历史问卷、发布回执和 checksum 重跑。"
   docker exec "${container_name}" psql \
     -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
     --set="questionnaire_baseline=${questionnaire_baseline}" \
@@ -15376,7 +15377,7 @@ for questionnaire_migration in \
       -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
       --file="/workspace/backend/database/fixtures/${questionnaire_migration}.sql" >/dev/null
   done
-  echo "${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} questionnaire IDs, historical receipt and checksum replay: passed."
+  echo "${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} questionnaire publication, historical receipt and checksum replay: passed."
   questionnaire_baseline="${questionnaire_migration}"
 done
 
