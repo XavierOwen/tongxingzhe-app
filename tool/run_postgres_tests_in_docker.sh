@@ -15456,6 +15456,37 @@ for revision_reason_pass in first checksum; do
 done
 echo '0191→0192 contact revision reasons, historical receipt and checksum replay: passed.'
 
+echo '验证 0192→0193 保留历史渠道说明、回执和 checksum 重跑。'
+docker exec "${container_name}" psql \
+  -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+  --set=seed_0192_channel_history=1 \
+  --file=/workspace/backend/database/fixtures/0193_contact_channel_detail_whitespace.sql >/dev/null
+docker exec "${container_name}" mkdir /tmp/contact-channel-detail-upgrade
+docker exec "${container_name}" cp /workspace/backend/database/migrations/0193_contact_channel_detail_whitespace.sql \
+  /tmp/contact-channel-detail-upgrade/
+for channel_detail_pass in first checksum; do
+  channel_detail_output="$(
+    docker exec --env DATABASE_URL="${personal_target_pair_upgrade_url}" \
+      --env MIGRATION_DIR=/tmp/contact-channel-detail-upgrade \
+      "${container_name}" bash /workspace/tool/postgres_migrate.sh
+  )"
+  printf '%s\n' "${channel_detail_output}"
+  if [[ "${channel_detail_pass}" == checksum && (
+    "${channel_detail_output}" != *'已验证 0193_contact_channel_detail_whitespace（无需重复执行）'* \
+    || "${channel_detail_output}" == *'已执行 '*
+  ) ]]; then
+    echo '0193 migration did not skip its checksum-verified replay.' >&2
+    exit 1
+  fi
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/shared/contact_channel_detail_whitespace_upgrade.sql >/dev/null
+  docker exec "${container_name}" psql \
+    -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --file=/workspace/backend/database/fixtures/0193_contact_channel_detail_whitespace.sql >/dev/null
+done
+echo '0192→0193 contact channel details, historical receipt and checksum replay: passed.'
+
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
 
