@@ -29,7 +29,7 @@ BEGIN
   ) AS result;
   SELECT result.publication INTO STRICT replay_document FROM app_data.publish_questionnaire_draft(
     expected.app_user_id, expected.workspace_id, expected.project_id, expected.draft_id,
-    expected.revision, 'historical-option-publication', 'Existing choice publication'
+    expected.revision, 'historical-option-publication', expected.request_note
   ) AS result;
   SELECT to_jsonb(saved) INTO STRICT receipt_document FROM app_data.questionnaire_publish_requests AS saved
   WHERE saved.app_user_id = expected.app_user_id AND saved.request_id = 'historical-option-publication';

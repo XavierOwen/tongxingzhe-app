@@ -15341,11 +15341,10 @@ for publication_revision_upgrade_pass in first checksum; do
 done
 echo '0184→0185 questionnaire publication revision, historical receipt and checksum replay: passed.'
 
-questionnaire_baseline='0185_questionnaire_publication_expected_revision'
-for questionnaire_migration in \
-  0186_questionnaire_publication_option_ids \
-  0187_questionnaire_publication_id_whitespace \
-  0188_questionnaire_publication_display_text; do
+run_questionnaire_publication_upgrade() {
+  local questionnaire_baseline=$1
+  local questionnaire_migration=$2
+  local questionnaire_migration_dir questionnaire_upgrade_pass questionnaire_upgrade_output
   echo "验证 ${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} 保留历史问卷、发布回执和 checksum 重跑。"
   docker exec "${container_name}" psql \
     -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
@@ -15378,6 +15377,14 @@ for questionnaire_migration in \
       --file="/workspace/backend/database/fixtures/${questionnaire_migration}.sql" >/dev/null
   done
   echo "${questionnaire_baseline%%_*}→${questionnaire_migration%%_*} questionnaire publication, historical receipt and checksum replay: passed."
+}
+
+questionnaire_baseline='0185_questionnaire_publication_expected_revision'
+for questionnaire_migration in \
+  0186_questionnaire_publication_option_ids \
+  0187_questionnaire_publication_id_whitespace \
+  0188_questionnaire_publication_display_text; do
+  run_questionnaire_publication_upgrade "${questionnaire_baseline}" "${questionnaire_migration}"
   questionnaire_baseline="${questionnaire_migration}"
 done
 
@@ -15411,6 +15418,10 @@ for text_answer_pass in first checksum; do
     --file=/workspace/backend/database/fixtures/0189_questionnaire_text_answer_whitespace.sql >/dev/null
 done
 echo '0188→0189 questionnaire text answers, historical receipt and checksum replay: passed.'
+
+echo '验证 0189→0190 出版说明与历史回执。'
+run_questionnaire_publication_upgrade 0189_questionnaire_text_answer_whitespace \
+  0190_questionnaire_publication_note_whitespace
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
