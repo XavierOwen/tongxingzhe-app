@@ -128,7 +128,7 @@ BEGIN
   IF result.result_code <> 'accepted' THEN RAISE EXCEPTION '0109 attempt seed rejected: %',result; END IF;
   payload := jsonb_build_object('contactId','0109-contact','workspaceId',personal_w,'projectId',p,
     'questionnaireVersionId',q3,'sourceAttemptId','0109-attempt',
-    'occurredAtUtc',clock_timestamp(),'occurredTimeZone','UTC','channel','video_call',
+    'occurredAtUtc',clock_timestamp(),'occurredTimeZone','UTC','channel','face_to_face',
     'location',jsonb_build_object('kind','pending_resolution','latitude',0,'longitude',0,'accuracyMeters',5),
     'reachCount',2,'interestLevel',3,'answers',jsonb_build_array(
       jsonb_build_object('questionId','consent','state','answered','type','boolean','value',true)),
