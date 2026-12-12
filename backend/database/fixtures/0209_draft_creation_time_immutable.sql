@@ -58,7 +58,8 @@ BEGIN
     END IF;
     saved_state := pg_temp.fixture_database_state();
     BEGIN
-      PERFORM * FROM app_data.apply_draft_upsert_v3(owner_id,'draft-created-change',1,'draft.upsert.v1','b',id,1,legacy_payload);
+      PERFORM * FROM app_data.apply_draft_upsert_v3(owner_id,'draft-created-change',1,'draft.upsert.v1','b',id,1,
+        payload || '{"createdAtUtc":"2030-01-09T19:00:00Z","updatedAtUtc":"2030-01-09T20:00:00Z"}');
     EXCEPTION WHEN invalid_parameter_value THEN GET STACKED DIAGNOSTICS actual_message=MESSAGE_TEXT;
     END;
     IF actual_message IS DISTINCT FROM 'draft creation time cannot change' THEN
