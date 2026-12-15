@@ -332,4 +332,11 @@ END
 $calendar_controls$;
 \endif
 
+\if :legacy_report_week
+\else
+\set author_project a6300000-0000-4000-8000-000000000001
+CREATE TEMP VIEW author_report AS SELECT pg_temp.vostok_report('2023-12-17 19:30Z'::timestamptz) AS report;
+\ir shared/organization_report_author_equivalence.sql
+\endif
+
 ROLLBACK;
