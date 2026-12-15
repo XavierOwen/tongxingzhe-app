@@ -6,7 +6,7 @@
 
 ## 当前顺序
 
-1. **收尾历史同步兼容。** 先查 [PR #783](https://github.com/XavierOwen/tongxingzhe-app/pull/783) 和 [#782](https://github.com/XavierOwen/tongxingzhe-app/issues/782)。若已合入，直接核对合并提交的 main CI。若已关票，跳到下一项。复用已有升级和回归证据，保留历史事件原文。
+1. **保留历史同步兼容。** [PR #783](https://github.com/XavierOwen/tongxingzhe-app/pull/783) 已合入，[main 验证](https://github.com/XavierOwen/tongxingzhe-app/actions/runs/49467070945)通过，[#782](https://github.com/XavierOwen/tongxingzhe-app/issues/782) 已关闭。后续保留历史事件原文。
 2. **完成账号期满处理的数据库部分。** 从[账号删除引用清单](research/account-deletion-readiness.md)接手。先确认个人数据范围、组织作者引用和成员关系的依赖，再确定同一事务内的执行顺序。验收要能区分恢复期内、到达截止点、已恢复后重新申请三种情形。旧请求不能改变新周期，失败不能留下部分清除结果。外部身份和设备缓存另行验收。
 3. **核对可逆拆分的覆盖范围。** 按 `PII-009`、`PII-013` 和 [ADR-0043](adr/0043-promotion-target-merges-are-reversible.md) 逐类核对合并期间的写入。已有[接触与项目关系混合确认](adr/0203-mixed-resolution-confirmation-uses-one-final-manifest.md)和[显式进入项目](adr/0204-mixed-project-entry-prelocks-before-one-confirmation.md)。已知来源自动归回，新增且明确登记为未知来源的事实逐项分配。缺少合并代次绑定不能推断来源未知。验收要求保留历史，整批成功或零变更。
 
