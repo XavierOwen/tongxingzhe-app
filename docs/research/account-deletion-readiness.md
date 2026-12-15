@@ -16,6 +16,8 @@
 - [0135](../../backend/database/migrations/0135_account_history_contribution_unlink.sql) 只解除[历史贡献预览和确认](../../backend/database/migrations/0134_personal_history_contribution.sql)的 `actor_app_user_id`、`source_contact_id`。其完成记录只证明这一步成功。个人原记录尚在，组织核心副本仍由组织清除流程管理。见 [ADR-0196](../adr/0196-due-accounts-unlink-historical-contribution-sources.md)。
 - 账号终结时，个人空间及个人资料要清除，组织拥有的接触和共享跟进事实要保留，作者显示为不可反查的“已删除成员”。[账号删除](../adr/0037-delete-accounts-without-erasing-organization-owned-history.md)与[组织终结清除](../adr/0192-organization-purge-finalizer-atomic-scope-and-completion.md)的保留范围不同。
 
+0227 的组织报告回归在合成组织项目中调用 0166/0167 的实际构建函数。测试覆盖三位作者、每人多次接触，并在账号期满处理前后比较渠道与兴趣等级报告；组织接触事实及报告值保持一致。把三位作者统一映射成同一个“已删除成员”统计键会触发贡献者门槛抑制。此证据确认现有作者键对统计的影响，不决定期满账号的匿名标识实现或统计口径。
+
 ## 首批引用样本
 
 下表用 `app_data` 下的表名。先按事实所属空间判定归属。仅凭一列作者 ID 无法判断一行是否应删除。
