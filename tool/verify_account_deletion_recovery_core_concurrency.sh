@@ -288,4 +288,18 @@ for isolation in 'REPEATABLE READ' SERIALIZABLE 'READ UNCOMMITTED'; do
   done
 done
 
-echo '0133 account deletion/recovery concurrency passed.'
+echo '0219 a pending account cannot finish a plan or reminder save after waiting'
+for family in plan reminder; do
+  IFS='|' read -r actor workspace project < <(run_psql -At -c "SELECT app_user_id,workspace_id,project_id
+    FROM app_data.bootstrap_personal_context('https://synthetic-0219.example.test','race-$family-$run_token')")
+  if [[ "$family" == plan ]]; then
+    save="SELECT app_data.save_personal_action_plan('$actor','$workspace','$project',0,3,'UTC',1,'p1',now());"
+  else
+    save="SELECT app_data.save_personal_action_reminder('$actor','$workspace','$project',0,480,'r1',now());"
+  fi
+  run_race "pending-$family" "$(request_sql "$actor" "$(new_uuid)")" "$save" \
+    42501 "personal action $family scope is forbidden"
+  assert_true "no-$family-created" "SELECT NOT EXISTS (SELECT FROM app_data.personal_action_${family}s
+    WHERE app_user_id='$actor');"
+done
+echo '0133 account deletion/recovery and 0219 planning concurrency passed.'

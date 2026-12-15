@@ -2086,6 +2086,15 @@ Flutter 将 eligibility 结果绑定到目录读取 generation，并在回包时
 
 completion 只有 cycle UUID 和完成时间，没有 actor、source、组织或正文引用，禁止更新／删除。PUBLIC／runtime 无新表或函数权限；旧函数与 purge inventory 不改。合同见 [ADR-0196](../adr/0196-due-accounts-unlink-historical-contribution-sources.md)，实现见 [0135](../../backend/database/migrations/0135_account_history_contribution_unlink.sql)，验证见[测试说明](09-local-docker-and-ci-testing.md#723-期满账号历史贡献来源去关联issue-597)。本步骤不标记账号 deleted，不删除个人空间或成员，不处理外部 Auth、原生组织作者、缓存或统计 contributor，不能称完整账号 purge。
 
+### 3.57 账号恢复期与私人计划（#785，MANUAL-208）
+
+计划和提醒保存在主表与版本表中。过去即使账号已申请删除，个人空间的归属仍然有效，只检查空间就可能再保存一版。0219 让读取检查账号状态，保存先对当前账号取共享行锁。若另一事务正在申请删除，保存会等它结束，再根据账号状态决定是否继续。申请只冻结数据，期限内恢复后仍可按原请求重试。
+
+`app_private.purge_due_account_planning_v1(user UUID, cycle UUID)` 供可信的内部事务在截止后执行。它核对当前申请和个人空间归属，为每一版生成只允许本事务删除这一行的凭据，先删版本，再删主记录。凭据由原不可变触发器逐条消耗，普通版本修改仍会失败。最后写入的只有申请 UUID 和完成时间。若此时失败，前面的删除也会回滚。
+
+例如甲的提醒引用乙的项目时，过程会拒绝整批操作，不能凭甲的账号列直接清除。用[升级与回归夹具](../../backend/database/fixtures/0219_due_account_planning.sql)可看到这个例子、完成记录写入失败和精确重放。完成这一步后账号仍为 `deletion_pending`，不能据此判断设备通知、其他业务事实或外部身份已经清除。
+
+
 ## 4. PostgreSQL transaction 建立哪些事实
 
 `0002_identity_context.sql` 创建五张最小表：

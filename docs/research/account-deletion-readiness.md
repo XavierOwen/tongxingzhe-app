@@ -18,6 +18,8 @@
 | [接触与修订 0003](../../backend/database/migrations/0003_contact_sync.sql) | `contacts.workspace_id` 确定空间；`contacts.app_user_id` 与 `contact_revisions.revised_by_app_user_id` 均非空并引用用户 | 组织事实要保留，个人事实要清除。须决定如何处理原作者和历次修订者，不能只改显示名称或直接置空 |
 | [跟进分配 0016](../../backend/database/migrations/0016_promotion_target_directory.sql) 与[关系修订 0018](../../backend/database/migrations/0018_promotion_target_relationship_audit.sql) | `promotion_target_assignments` 的 `app_user_id` 与 `assigned_by_app_user_id` 可能不同。另有 `promotion_target_relationship_revisions.changed_by_app_user_id` | 分开处理跟进者、分配者和修改者。不能因分配者注销而误撤其他人的有效分配 |
 | [组织与项目成员 0030](../../backend/database/migrations/0030_management_report_authorization.sql) 与[所有权 0084](../../backend/database/migrations/0084_organization_creation.sql) | `organization_memberships.app_user_id` 指向用户。项目成员与所有权通过 `organization_membership_id` 间接关联 | 按 [ADR-0175](../adr/0175-organization-creation-is-atomic-with-first-active-owner.md) 在同一治理事务、同一时刻结束该用户有效的所有权和成员关系，保留其他有效所有者。还须追踪项目能力与历史引用 |
+| [个人计划 0021](../../backend/database/migrations/0021_personal_action_plans.sql)（主表与版本表） | 主表分别引用账号、workspace、project；版本表仅经 `plan_id` 回指主表 | 主表 FK 均为 `ON DELETE RESTRICT`，版本 FK 阻止删主表，版本 UPDATE/DELETE 触发器拒绝。0109 对命中组织 workspace/project 的计划作 cross-root 检查；[ADR-0191](../adr/0191-organization-purge-uses-exact-row-transaction-authorizations.md) 明确个人 plan guard 关闭。字段组合一致性由授权函数检查，单列 FK 不保证 |
+| [个人提醒 0022](../../backend/database/migrations/0022_personal_action_reminders.sql)（主表与版本表） | 主表分别引用账号、workspace、project；版本表仅经 `reminder_id` 回指主表 | 主表 FK 均为 `ON DELETE RESTRICT`，版本 FK 阻止删主表，版本 UPDATE/DELETE 触发器拒绝。0109 对命中组织 workspace/project 的提醒作 cross-root 检查；[ADR-0191](../adr/0191-organization-purge-uses-exact-row-transaction-authorizations.md) 明确个人 reminder guard 关闭。字段组合一致性由授权函数检查，单列 FK 不保证 |
 
 ## 同步、回执和分析副本
 
@@ -40,4 +42,4 @@
 
 ## 下一项只读任务
 
-> 只读检查 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005` 账号期满依赖。注明基线提交。从 [0021 私人计划](../../backend/database/migrations/0021_personal_action_plans.sql) 和 [0022 提醒](../../backend/database/migrations/0022_personal_action_reminders.sql) 的两张主表和两张版本表出发，追到后续迁移中仍有效的约束和触发器。每张表交一行，列出账号与空间引用路径、版本依赖、阻止清除的约束、证据文件和行号。标出从结构无法判断的部分。只返回表格，不读真实数据、不改文件、不执行 SQL。涉及更改保留规则或选择删除顺序时交回负责人。
+> 只读核对 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005` 账号期满依赖；计划样本基于 `b5a43bb`。从个人草稿、接触尝试、`change_feed` 历史及相关 `processed_commands`、`contact_audit_events`、`warehouse_outbox` 回执/副本依赖出发，追到后续迁移中仍有效的约束、触发器和 0109 组织清除边界。每张表一行，列出账号与空间引用路径、跨表依赖、阻止清除的约束、证据文件及行号，并标出结构无法判断之处。只读，不查真实数据、不执行 SQL、不改文件；涉及更改保留规则或删除顺序时交回负责人。

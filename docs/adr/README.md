@@ -141,6 +141,9 @@
 | [0212](./0212-personal-action-plan-until-retains-configured-weekday.md) | 已接受，2026-11-16 | 私有数据库修正；Issue #669；`PLAN-005`、`TEST-196`、`MANUAL-185` | 周期结束保留配置 weekday，整日跳过后与下一周期衔接；旧 pending 不回写 |
 | [0213](./0213-published-report-periods-keep-frozen-provenance.md) | 已接受，2026-11-16 | 私有数据库修正；Issue #672；`ANALYTICS-001`、`ANALYTICS-004`、`TEST-197`、`MANUAL-186` | 精确匹配已冻结 approved 来源的报告沿用原 UTC periods，保留时区数据升级后的历史读取；新文档仍按当前规则校验 |
 
+| [0214](./0214-due-account-planning.md) | 已接受，2026-12-14 | 私有数据库，Issue #785，`ORG-060` | 账号恢复期冻结计划与提醒，到期按当前申请和个人归属一次性清除版本与主记录 |
+
+
 ## 按主题查找
 
 | 主题 | ADR 范围 | 主要 Slice／Requirement |

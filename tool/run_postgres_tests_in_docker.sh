@@ -15492,7 +15492,7 @@ run_contact_revision_upgrade() {
   local step="${history%%_*}→${migration%%_*}"
   local migration_dir="/tmp/${migration}" pass output
   local fixture="/workspace/backend/database/fixtures/${migration}.sql"
-  echo "验证 ${step} 接触修订、历史回执和 checksum 重跑。"
+  echo "验证 ${step} 历史数据、回执和 checksum 重跑。"
   docker exec "${container_name}" psql \
     -U postgres -d "${personal_target_pair_upgrade_database}" --no-psqlrc --set=ON_ERROR_STOP=1 \
     --set="seed_${history}=1" --file="${fixture}" >/dev/null
@@ -15542,6 +15542,7 @@ run_contact_revision_upgrade 0214_answer_ids 0215_questionnaire_answer_ids
 run_contact_revision_upgrade 0215_contact_offset 0216_contact_offset_equivalence
 run_contact_revision_upgrade 0216_sync_ids 0217_sync_document_id_types
 run_contact_revision_upgrade 0217_legacy_sync_ids 0218_legacy_sync_id_projection
+run_contact_revision_upgrade 0218_planning 0219_due_account_planning
 
 echo '第一次执行 migration：从空库建立全部 schema。'
 run_migrations
