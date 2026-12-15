@@ -2102,6 +2102,13 @@ completion 只有 cycle UUID 和完成时间，没有 actor、source、组织或
 [0220 夹具](../../backend/database/fixtures/0220_due_account_drafts.sql)演示了这个例子。甲在恢复期内仍保有正文和版本关系，但同步读取及草稿写入停止。恢复后用原请求重试能得到原游标。只有到期且仍是同一次申请，可信内部事务才可调用 `app_private.purge_due_account_drafts_v1(user UUID, cycle UUID)`。版本升级会产生另一份引用来源的草稿，必须在同一条删除语句中处理这些草稿。最后一步若失败，回执、事件和草稿都会恢复。
 
 
+### 3.59 账号申请删除时，正在同步的接触怎么办（#789，MANUAL-210）
+
+草稿冻结以后，接触尝试、提交和修订仍有独立入口。0220 上的合成账号在申请删除后可以继续提交三条命令。0221 把检查放在这些入口读取旧回执之前，旧版作废入口沿用其共用的 revision 函数。恢复期内不写新事实、不返回历史游标，冲突查询也不返回正文。
+
+保存先取得账号行的 `FOR KEY SHARE` 锁，0133 的状态转换取 `FOR UPDATE`。申请先行时，后来保存的命令等待申请提交并按新状态拒绝。保存先行时，申请等已开始的命令完成，保留其结果供恢复后重试。这个锁模式也兼容混合拆分已经使用的 `FOR NO KEY UPDATE`。参见[双会话检查](../../tool/verify_account_deletion_recovery_core_concurrency.sh)和[升级夹具](../../backend/database/fixtures/0221_pending_account_contact_sync.sql)。
+
+
 ## 4. PostgreSQL transaction 建立哪些事实
 
 `0002_identity_context.sql` 创建五张最小表：

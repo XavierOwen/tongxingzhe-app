@@ -313,4 +313,24 @@ grep -Fxq 'forbidden||project_forbidden' "$temporary_directory/waiter.out"
 assert_true no-draft-write "SELECT NOT EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id='$actor')
   AND NOT EXISTS (SELECT FROM app_data.contact_drafts WHERE app_user_id='$actor')
   AND NOT EXISTS (SELECT FROM app_data.change_feed WHERE app_user_id='$actor');"
-echo '0133 account deletion/recovery, 0219 planning and 0220 draft concurrency passed.'
+echo '0221 an in-flight contact attempt and account deletion serialize in either order'
+for first in deletion attempt; do
+  IFS='|' read -r actor workspace project < <(run_psql -At -c "SELECT app_user_id,workspace_id,project_id
+    FROM app_data.bootstrap_personal_context('https://synthetic-0221.example.test','race-$first-$run_token')")
+  attempt="$(new_uuid)"
+  save="SELECT * FROM app_data.apply_contact_attempt_submit('$actor','a',1,'contact.attempt.submit.v1','device','$attempt',0,
+    jsonb_build_object('attemptId','$attempt','workspaceId','$workspace','projectId','$project',
+      'occurredAtUtc','2030-01-08T18:00:00Z','occurredTimeZone','UTC','channel','voice_call'));"
+  if [[ "$first" == deletion ]]; then
+    run_race pending-attempt "$(request_sql "$actor" "$(new_uuid)")" "$save" success ''
+    grep -Fxq 'forbidden||project_forbidden' "$temporary_directory/waiter.out"
+    assert_true no-attempt-write "SELECT NOT EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id='$actor')
+      AND NOT EXISTS (SELECT FROM app_data.contact_attempts WHERE app_user_id='$actor')
+      AND NOT EXISTS (SELECT FROM app_data.change_feed WHERE app_user_id='$actor');"
+  else
+    run_race attempt-first "$save" "$(request_sql "$actor" "$(new_uuid)")" success ''
+    assert_true attempt-before-deletion "SELECT EXISTS (SELECT FROM app_data.contact_attempts
+      JOIN app_data.app_users USING (app_user_id) WHERE attempt_id='$attempt' AND status='deletion_pending');"
+  fi
+done
+echo 'Account deletion/recovery and personal writer concurrency passed.'
