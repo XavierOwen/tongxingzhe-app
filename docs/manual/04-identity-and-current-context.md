@@ -2095,6 +2095,13 @@ completion 只有 cycle UUID 和完成时间，没有 actor、source、组织或
 例如甲的提醒引用乙的项目时，过程会拒绝整批操作，不能凭甲的账号列直接清除。用[升级与回归夹具](../../backend/database/fixtures/0219_due_account_planning.sql)可看到这个例子、完成记录写入失败和精确重放。完成这一步后账号仍为 `deletion_pending`，不能据此判断设备通知、其他业务事实或外部身份已经清除。
 
 
+### 3.58 为什么清除草稿还要检查游标（#787，MANUAL-209）
+
+甲、乙各有一份叫 `live` 的草稿，甲还可以有一个同名接触。删除甲的私人资料时，直接按 `aggregate_id = 'live'` 判断会误选。先核对账号、个人空间与项目，再选草稿事件。一次已接受的请求用 `server_cursor` 指向唯一事件，还要复核命令类型、账号和对象键。没有游标的失败请求先保留，终结账号时另行处理。
+
+[0220 夹具](../../backend/database/fixtures/0220_due_account_drafts.sql)演示了这个例子。甲在恢复期内仍保有正文和版本关系，但同步读取及草稿写入停止。恢复后用原请求重试能得到原游标。只有到期且仍是同一次申请，可信内部事务才可调用 `app_private.purge_due_account_drafts_v1(user UUID, cycle UUID)`。版本升级会产生另一份引用来源的草稿，必须在同一条删除语句中处理这些草稿。最后一步若失败，回执、事件和草稿都会恢复。
+
+
 ## 4. PostgreSQL transaction 建立哪些事实
 
 `0002_identity_context.sql` 创建五张最小表：

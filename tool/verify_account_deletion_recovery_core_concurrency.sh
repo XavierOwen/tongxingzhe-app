@@ -302,4 +302,15 @@ for family in plan reminder; do
   assert_true "no-$family-created" "SELECT NOT EXISTS (SELECT FROM app_data.personal_action_${family}s
     WHERE app_user_id='$actor');"
 done
-echo '0133 account deletion/recovery and 0219 planning concurrency passed.'
+echo '0220 a draft command waits for the same account status decision'
+IFS='|' read -r actor workspace project version < <(run_psql -At -c "SELECT app_user_id,workspace_id,project_id,questionnaire_version_id
+  FROM app_data.bootstrap_personal_context('https://synthetic-0220.example.test','race-$run_token')")
+save="SELECT * FROM app_data.apply_draft_upsert_v3('$actor','save',1,'draft.upsert.v1','device','pending',0,
+  jsonb_build_object('draftId','pending','workspaceId','$workspace','projectId','$project','questionnaireVersionId','$version',
+    'createdAtUtc','2030-01-08T18:00:00Z','updatedAtUtc','2030-01-08T18:00:00Z','answers','[]'::jsonb));"
+run_race pending-draft "$(request_sql "$actor" "$(new_uuid)")" "$save" success ''
+grep -Fxq 'forbidden||project_forbidden' "$temporary_directory/waiter.out"
+assert_true no-draft-write "SELECT NOT EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id='$actor')
+  AND NOT EXISTS (SELECT FROM app_data.contact_drafts WHERE app_user_id='$actor')
+  AND NOT EXISTS (SELECT FROM app_data.change_feed WHERE app_user_id='$actor');"
+echo '0133 account deletion/recovery, 0219 planning and 0220 draft concurrency passed.'
