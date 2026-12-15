@@ -1,0 +1,43 @@
+# 账号恢复期满后的数据归属
+
+这是 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 下 `ORG-005` 的首批引用样本，基于 main `911f93b` 的迁移定义。这里只记录依赖和待决问题，尚未完成全库清点，也没有执行删除。后续从[开发路线](../ROADMAP.md)核对范围。
+
+## 已确定的行为
+
+- [0133](../../backend/database/migrations/0133_account_deletion_recovery_core.sql) 处理申请和恢复。以数据库锁后时间为准，恢复期为连续 720 小时，到截止点即不可恢复。恢复期保留原关系，恢复不会复活已失效的权限。旧申请不能改变新周期。见 [ADR-0194](../adr/0194-account-deletion-recovery-is-cycle-bound-and-preserves-relationships.md)。
+- [0135](../../backend/database/migrations/0135_account_history_contribution_unlink.sql) 只解除[历史贡献预览和确认](../../backend/database/migrations/0134_personal_history_contribution.sql)的 `actor_app_user_id`、`source_contact_id`。其完成记录只证明这一步成功。个人原记录尚在，组织核心副本仍由组织清除流程管理。见 [ADR-0196](../adr/0196-due-accounts-unlink-historical-contribution-sources.md)。
+- 账号终结时，个人空间及个人资料要清除，组织拥有的接触和共享跟进事实要保留，作者显示为不可反查的“已删除成员”。[账号删除](../adr/0037-delete-accounts-without-erasing-organization-owned-history.md)与[组织终结清除](../adr/0192-organization-purge-finalizer-atomic-scope-and-completion.md)的保留范围不同。
+
+## 首批引用样本
+
+下表用 `app_data` 下的表名。先按事实所属空间判定归属。仅凭一列作者 ID 无法判断一行是否应删除。
+
+| 入口 | 引用路径 | 终结前要解决的问题 |
+| --- | --- | --- |
+| [身份与个人空间 0002](../../backend/database/migrations/0002_identity_context.sql) | `external_identities.app_user_id`、`workspaces.personal_owner_app_user_id` 均限制直接删除用户 | 查清个人空间及项目下的记录。区分数据库内映射、外部认证商账号和设备缓存，三者分别验收 |
+| [接触与修订 0003](../../backend/database/migrations/0003_contact_sync.sql) | `contacts.workspace_id` 确定空间；`contacts.app_user_id` 与 `contact_revisions.revised_by_app_user_id` 均非空并引用用户 | 组织事实要保留，个人事实要清除。须决定如何处理原作者和历次修订者，不能只改显示名称或直接置空 |
+| [跟进分配 0016](../../backend/database/migrations/0016_promotion_target_directory.sql) 与[关系修订 0018](../../backend/database/migrations/0018_promotion_target_relationship_audit.sql) | `promotion_target_assignments` 的 `app_user_id` 与 `assigned_by_app_user_id` 可能不同。另有 `promotion_target_relationship_revisions.changed_by_app_user_id` | 分开处理跟进者、分配者和修改者。不能因分配者注销而误撤其他人的有效分配 |
+| [组织与项目成员 0030](../../backend/database/migrations/0030_management_report_authorization.sql) 与[所有权 0084](../../backend/database/migrations/0084_organization_creation.sql) | `organization_memberships.app_user_id` 指向用户。项目成员与所有权通过 `organization_membership_id` 间接关联 | 按 [ADR-0175](../adr/0175-organization-creation-is-atomic-with-first-active-owner.md) 在同一治理事务、同一时刻结束该用户有效的所有权和成员关系，保留其他有效所有者。还须追踪项目能力与历史引用 |
+
+## 同步、回执和分析副本
+
+这四张表都始于 [0003 的第 132–203 行](../../backend/database/migrations/0003_contact_sync.sql)。[0109 组织终结清除](../../backend/database/migrations/0109_organization_purge_finalizer.sql)第 206、504、549、552、605 行给出了可复用的归属核对线索。账号注销时应保留组织事实，不能照搬组织清除的删除范围。
+
+| 表 | 身份与空间依据 | 要保留的判断边界 |
+| --- | --- | --- |
+| `change_feed` | 直接引用 `app_user_id`、`workspace_id`、`project_id` | [0005](../../backend/database/migrations/0005_regions_and_private_draft_sync.sql) 增加 `change_payload`，[0011](../../backend/database/migrations/0011_questionnaire_execution.sql) 第 617–623 行会写入问卷答案。清点时要覆盖事件正文 |
+| `processed_commands` | 有 `app_user_id` 和 `device_id`，没有空间列。成功回执可用 `server_cursor` 关联事件 | 无游标时另查同一账号和命令的审计或冲突记录。缺少证据时列为待定，不能根据 `aggregate_id` 猜空间 |
+| `contact_audit_events` | 直接引用账号，可用 `contact_id` 回查接触所属空间 | `contact_id` 是文本，表本身不保证关联成立。审计仍含命令、时间和账号关联，须在失去来源前核对 |
+| `warehouse_outbox` | 通过项目和接触间接关联空间，无直接账号列 | [0009](../../backend/database/migrations/0009_contact_revisions.sql) 增加修订号。[0011](../../backend/database/migrations/0011_questionnaire_execution.sql) 移除答案，[0039](../../backend/database/migrations/0039_contact_location_provenance.sql) 清理地点字段。仍须核对关联标识和已发出的副本 |
+
+组织报告另按 [ADR-0151](../adr/0151-management-report-retention-follows-organization-lifecycle.md) 保留。快照、发布、审计中的自然人归属都要纳入清单。
+
+## 需由负责人决定
+
+1. 组织接触、修订、共享跟进和审计各自如何解除作者引用，既不能反查自然人，也不能让统计把多个已删除成员误算成同一位贡献者。
+2. 哪些依赖必须与身份、成员关系一起提交，哪些已有独立完成凭据。首次执行失败、重复执行和组织同时清除时，怎样证明没有误删或遗漏。
+3. 对每条写入路径明确当前删除周期、截止点、旧周期拒绝、回滚与重放的预期。区分数据库可证明的结果和外部认证、缓存、备份或部署仍需提供的证据。
+
+## 下一项只读任务
+
+> 只读检查 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005` 账号期满依赖。注明基线提交。从 [0021 私人计划](../../backend/database/migrations/0021_personal_action_plans.sql) 和 [0022 提醒](../../backend/database/migrations/0022_personal_action_reminders.sql) 的两张主表和两张版本表出发，追到后续迁移中仍有效的约束和触发器。每张表交一行，列出账号与空间引用路径、版本依赖、阻止清除的约束、证据文件和行号。标出从结构无法判断的部分。只返回表格，不读真实数据、不改文件、不执行 SQL。涉及更改保留规则或选择删除顺序时交回负责人。

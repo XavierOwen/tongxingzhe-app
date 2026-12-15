@@ -6,6 +6,8 @@
 
 ## 当前状态
 
+下一轮优先完成 [#9 组织治理与数据可携带性](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的账号期满处理和可逆拆分。当前开发范围限私有 PostgreSQL。接手前先看[开发路线与下一项任务](docs/ROADMAP.md)，按对应工单核对进度。
+
 项目已完成 [Slice 0：安全地基与可测试接缝](https://github.com/XavierOwen/tongxingzhe-app/issues/2)、[Slice 1：匿名接触闭环](https://github.com/XavierOwen/tongxingzhe-app/issues/3) 和 [Slice 2：离线事实更正、重试与合并](https://github.com/XavierOwen/tongxingzhe-app/issues/4)。Slice 3A 至 3E 已交付版本化问卷执行、动态显示、管理发布、旧草稿明确升级和跨版本指标兼容审计。Slice 4A 至 4E 已加入对象目录、接触 revision 关联、项目内审计关系、历史关系和七十二小时加密只读快照。
 
 Backend 可验证 Supabase JWT，并原子映射内部用户、个人空间、项目和当前问卷版本。Flutter `AppSession` 只接受这份可信上下文。正式 App 已接入邮箱密码登录、四个主导航、跨设备私有草稿、追加式更正与作废、未获回应接触尝试、IANA 发生时区、面对面坐标、区域解析、个人统计、离线问卷和持久双向同步。
@@ -26,7 +28,7 @@ Backend 可验证 Supabase JWT，并原子映射内部用户、个人空间、�
 - 六平台 build、格式、静态分析、测试、文档链接和生成文件 CI；
 - 与代码一同演进的中文开发说明书。
 
-Supabase 仍是有条件首选。SDK 接线完成不等于六平台认证通过；真实 OTP、安全存储和重启恢复状态见 [六平台认证 Spike](docs/spikes/supabase-auth-six-platform.md)。
+认证按 [ADR-0096](docs/adr/0096-use-supabase-auth-with-cognito-fallback.md) 以 Supabase Auth 为有条件首选，Cognito 为后备。真实 OTP、安全存储和重启恢复状态见[六平台认证 Spike](docs/spikes/supabase-auth-six-platform.md)。
 
 ## 权威文档
 

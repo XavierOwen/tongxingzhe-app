@@ -2,7 +2,7 @@
 
 更新日期：2026-07-31
 
-状态：**研究后的架构依据；已压缩进 [`docs/PRODUCT_SPEC.md`](../PRODUCT_SPEC.md)，尚未进入实施。若两者冲突，以已接受 ADR 和正式 Spec 为准。**
+本文保留 2026-07-31 的架构研究。实施依据见[产品规格](../PRODUCT_SPEC.md)和[已接受 ADR](../adr/README.md)，当前工作顺序见[开发路线](../ROADMAP.md)。
 
 > **2026-07-31 状态更新：**用户已确认当前没有任何用户、任何设备或任何不可丢失的真实 schema v5 数据，因此后续采用“保留只读备份＋初始化新数据库”，不开发旧业务数据迁移向导。用户同时确认以 Supabase Auth 为有条件首选、AWS Cognito 为验证失败时的后备；[ADR-0096](../adr/0096-use-supabase-auth-with-cognito-fallback.md) 已正式取代 ADR-0025。首阶段业务数据库已确认为 Supabase PostgreSQL，但正式公开生产前必须依 [ADR-0097](../adr/0097-use-supabase-postgresql-for-the-initial-stage.md) 复审 Cloud SQL。
 
@@ -565,4 +565,4 @@ docs/manual/README.md
 6. Platform Capability／Policy；
 7. 数据库初始化与未来升级。
 
-下一步是把本文压缩成正式 PRD／Spec，并在用户审阅后创建带 `ready-for-agent` 的 GitHub parent Issue；随后再把它拆成可独立验收的 vertical-slice tickets。此顺序避免在需求和验收标准尚未经过用户审阅时，提前发布一个看似完整但实施时会被推翻的 Issue。
+研究结果已纳入[正式规格](../PRODUCT_SPEC.md)。各切片及关联工单见 [GitHub 实施地图 #1](https://github.com/XavierOwen/tongxingzhe-app/issues/1)。
