@@ -333,4 +333,24 @@ for first in deletion attempt; do
       JOIN app_data.app_users USING (app_user_id) WHERE attempt_id='$attempt' AND status='deletion_pending');"
   fi
 done
-echo 'Account deletion/recovery and personal writer concurrency passed.'
+echo '0223 existing contexts remain readable in a read-only transaction'
+context="app_data.bootstrap_personal_context('https://synthetic-0223.example.test','owner-$run_token')"
+directory="app_data.list_personal_project_contexts('https://synthetic-0223.example.test','owner-$run_token')"
+actor="$(run_psql -At -c "SELECT app_user_id FROM $context;")"
+run_psql -q -c "SELECT * FROM $directory;" >/dev/null
+PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" assert_true readonly-context "SELECT (SELECT count(*) FROM $context)=1
+  AND (SELECT count(*) FROM $directory)=1;"
+cycle="$(new_uuid)"
+run_race context-freeze "$(request_sql "$actor" "$cycle")" "SELECT * FROM $context;" \
+  42501 'mapped app user is not active'
+run_psql -q -c "BEGIN; SET LOCAL session_replication_role=replica;
+  UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
+    WHERE app_user_id='$actor';
+  UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
+    WHERE request_id='$cycle'; COMMIT;"
+purge="SELECT * FROM app_private.purge_due_personal_workspace_v1('$actor','$cycle');"
+run_race workspace-replay "$purge" "$purge" success '' "account-history-contribution-unlink:$cycle"
+assert_equal_receipts "$cycle" 2
+assert_true workspace-cleared "SELECT NOT EXISTS (SELECT FROM app_data.workspaces WHERE personal_owner_app_user_id='$actor')
+  AND EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle');"
+echo 'Account deletion/recovery, personal writers and workspace expiry concurrency passed.'
