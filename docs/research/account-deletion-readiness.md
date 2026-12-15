@@ -58,3 +58,16 @@
 - `edited_revisions` 按修订计数。本人修订他人的接触也计入，只有修订的组织同样返回。
 
 两项在同一条查询中读取，保留历史项目和成员离开后的引用。函数不分配随机键，不写回原表，不向 runtime 授权。账号行锁持续到事务结束，不能把这份计数当作后续写操作的完整清单。实际去关联前仍需按组织锁序核对具体事实，并处理报告与其他可反查身份的副本。
+
+### 在隔离测试库复现 0227 升级
+
+使用 `tool/postgres_migrate.sh` 和仅含 0001 至 0227 的临时 `MIGRATION_DIR` 建空库。用同一个库运行下列步骤。0228 只有回滚夹具，没有迁移。旧库模式会提交合成数据，完成后销毁测试库。
+
+```bash
+fixture=backend/database/fixtures/0229_due_organization_author_scope.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v seed_0227_scope=1 -f "$fixture"
+MIGRATION_DIR="$PWD/backend/database/migrations" bash tool/postgres_migrate.sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v check_0227_scope=1 -f "$fixture"
+```
+
+检查先比较升级前后的业务表，再验证到期前和旧请求均被拒绝。将合成周期移至截止点后连续查询两次，两个组织的接触数与修订数应分别为 (1, 3) 和 (0, 1)。
