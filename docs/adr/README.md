@@ -148,6 +148,7 @@
 | [0219](./0219-unlink-due-account-governance-claims.md) | 已接受，2026-12-15 | 私有数据库，Issue #798，`ORG-066` | 账号到期后解除九类组织治理请求对本人的直接引用，保留请求、历史和另一方 |
 | [0220](./0220-end-due-account-memberships.md) | 已接受，2026-12-15 | 私有数据库，Issue #801，`ORG-067` | 账号期满时一并结束开放的组织所有权、成员关系和报告授权 |
 | [0221](./0221-coordinate-account-expiry.md) | 已接受，2026-12-15 | 私有数据库，Issue #803，`ORG-068` | 在账号锁之前统一收集并锁定组织治理与贡献请求，原子清除个人空间并结束开放的成员关系 |
+| [0222](./0222-organization-scoped-random-author-identifiers-after-account-deletion.md) | 已接受，2026-12-15 | 私有数据库合成验证；`ORG-005`、`ANALYTICS-001` | 期满作者按组织使用随机 UUID，临时映射不持久化；重试保留键，报告 N/P/M 不变 |
 
 ## 按主题查找
 
