@@ -380,4 +380,30 @@ run_race claims-retry "$unlink" "$unlink" success '' "account-governance-unlink:
 assert_equal_receipts "$cycle" 2
 assert_true claims-unlinked "SELECT EXISTS (SELECT FROM app_private.organization_directed_account_invitation_request_claims
   WHERE invitation_id='$invitation' AND target_app_user_id IS NULL AND inviter_app_user_id='$inviter');"
-echo 'Account deletion/recovery, personal writers, workspace expiry and governance claim concurrency passed.'
+echo '0226 a transaction started before expiry cannot backdate a membership end'
+actor="$(new_actor)"; other_owner="$(new_actor)"; cycle="$(new_uuid)"
+new_organization "$other_owner"
+add_owner "$organization_id" "$actor"
+run_psql -q -c "$(request_sql "$actor" "$cycle")" >/dev/null
+end_memberships="SELECT * FROM app_private.end_due_account_memberships_v1('$actor','$cycle');"
+expire_after_wait="SET LOCAL session_replication_role=replica;
+  UPDATE app_private.account_deletion_current SET effective_at_utc=t.at-interval '720 hours',purge_after_utc=t.at
+    FROM (SELECT clock_timestamp() AS at) t WHERE app_user_id='$actor';
+  UPDATE app_private.account_deletion_request_claims c SET effective_at_utc=a.effective_at_utc,purge_after_utc=a.purge_after_utc
+    FROM app_private.account_deletion_current a WHERE c.request_id='$cycle' AND a.app_user_id='$actor';
+  SET LOCAL session_replication_role=origin;"
+run_race membership-boundary "SELECT app_user_id FROM app_data.app_users WHERE app_user_id='$actor' FOR UPDATE;" \
+  "$end_memberships" 55000 'membership end requires a transaction starting at or after expiry' \
+  '' "account-governance-unlink:$cycle" '' "$expire_after_wait"
+assert_true no-backdating "SELECT NOT EXISTS (SELECT FROM app_private.account_governance_unlink_completions_v1
+    WHERE deletion_request_id='$cycle')
+  AND EXISTS (SELECT FROM app_data.organization_memberships WHERE organization_membership_id='$second_membership_id'
+    AND inactive_from_utc IS NULL);"
+run_race membership-replay "$end_memberships" "$end_memberships" success '' "account-governance-unlink:$cycle"
+assert_equal_receipts "$cycle" 2
+assert_true ended-together "SELECT EXISTS (SELECT FROM app_data.organization_memberships m
+  JOIN app_data.organization_owner_assignments o USING(organization_membership_id)
+  JOIN app_private.account_membership_end_completions_v1 c ON c.deletion_request_id='$cycle'
+  WHERE m.organization_membership_id='$second_membership_id' AND m.inactive_from_utc=c.ended_at_utc
+    AND o.inactive_from_utc=c.ended_at_utc);"
+echo 'Account deletion/recovery, workspace expiry, governance claims and membership concurrency passed.'
