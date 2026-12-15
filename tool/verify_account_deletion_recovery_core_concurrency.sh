@@ -336,7 +336,9 @@ done
 echo '0223 existing contexts remain readable in a read-only transaction'
 context="app_data.bootstrap_personal_context('https://synthetic-0223.example.test','owner-$run_token')"
 directory="app_data.list_personal_project_contexts('https://synthetic-0223.example.test','owner-$run_token')"
-actor="$(run_psql -At -c "SELECT app_user_id FROM $context;")"
+IFS='|' read -r actor workspace project < <(run_psql -At -c "SELECT app_user_id,workspace_id,project_id FROM $context;")
+run_psql -q -c "SELECT * FROM app_data.create_promotion_target('$actor','$workspace','$project',
+  'person','Synthetic concurrent purge',NULL,NULL,'target-$run_token');" >/dev/null
 run_psql -q -c "SELECT * FROM $directory;" >/dev/null
 PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" assert_true readonly-context "SELECT (SELECT count(*) FROM $context)=1
   AND (SELECT count(*) FROM $directory)=1;"
@@ -352,5 +354,7 @@ purge="SELECT * FROM app_private.purge_due_personal_workspace_v1('$actor','$cycl
 run_race workspace-replay "$purge" "$purge" success '' "account-history-contribution-unlink:$cycle"
 assert_equal_receipts "$cycle" 2
 assert_true workspace-cleared "SELECT NOT EXISTS (SELECT FROM app_data.workspaces WHERE personal_owner_app_user_id='$actor')
+  AND NOT EXISTS (SELECT FROM app_data.promotion_targets WHERE workspace_id='$workspace')
+  AND NOT EXISTS (SELECT FROM app_private.account_target_delete_keys_v1)
   AND EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle');"
 echo 'Account deletion/recovery, personal writers and workspace expiry concurrency passed.'

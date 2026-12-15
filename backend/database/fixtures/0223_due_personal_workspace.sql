@@ -101,9 +101,10 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'personal workspace dependencies remain' THEN RAISE; END IF; END;
   BEGIN
     INSERT INTO app_data.promotion_targets(promotion_target_id,workspace_id,target_type,display_name,created_by_app_user_id)
-    VALUES(gen_random_uuid(),a.workspace_id,'person','Synthetic unresolved dependency',a.app_user_id);
+    VALUES(gen_random_uuid(),a.workspace_id,'person','Synthetic unresolved dependency',
+      (SELECT app_user_id FROM app_data.contacts WHERE contact_id=a.subject||'-owner-contact'));
     PERFORM app_private.purge_due_personal_workspace_v1(a.app_user_id,a.cycle);
-    RAISE EXCEPTION '0223 orphaned a target';
+    RAISE EXCEPTION '0223 removed a target created by a different actor';
   EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'personal workspace dependencies remain' THEN RAISE; END IF; END;
   BEGIN
     UPDATE app_data.questionnaire_drafts SET source_questionnaire_version_id=(

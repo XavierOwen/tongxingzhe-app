@@ -140,18 +140,11 @@
 | [0211](./0211-personal-action-plan-midnight-folds-use-first-occurrence.md) | 已接受，2026-11-16 | 私有数据库修正；Issue #667；`PLAN-005`、`TEST-195`、`MANUAL-184` | 个人计划的回拨午夜取第一次出现；start／until 共用边界，保留 gap 行为与旧存储时间，旧异常版本另行处理 |
 | [0212](./0212-personal-action-plan-until-retains-configured-weekday.md) | 已接受，2026-11-16 | 私有数据库修正；Issue #669；`PLAN-005`、`TEST-196`、`MANUAL-185` | 周期结束保留配置 weekday，整日跳过后与下一周期衔接；旧 pending 不回写 |
 | [0213](./0213-published-report-periods-keep-frozen-provenance.md) | 已接受，2026-11-16 | 私有数据库修正；Issue #672；`ANALYTICS-001`、`ANALYTICS-004`、`TEST-197`、`MANUAL-186` | 精确匹配已冻结 approved 来源的报告沿用原 UTC periods，保留时区数据升级后的历史读取；新文档仍按当前规则校验 |
-
 | [0214](./0214-due-account-planning.md) | 已接受，2026-12-14 | 私有数据库，Issue #785，`ORG-060` | 账号恢复期冻结计划与提醒，到期按当前申请和个人归属一次性清除版本与主记录 |
-
-
 | [0215](./0215-expire-private-draft-copies.md) | 已接受，2026-12-14 | 私有数据库，Issue #787，`ORG-061` | 恢复期冻结草稿和拉取，期满按账号、空间和游标一并清除草稿与副本 |
-
-
 | [0216](./0216-expire-personal-contact-history.md) | 已接受，2026-12-14 | 私有数据库，Issue #791，`ORG-063` | 期满清除个人空间的普通接触与直接依赖，保留组织事实和贡献副本，合并历史单独处理 |
-
-
 | [0217](./0217-due-personal-workspace.md) | 已接受，2026-12-15 | 私有数据库，Issue #795，`ORG-064` | 普通个人空间的来源去关联、私人业务记录、问卷与项目在同一事务清除 |
-
+| [0218](./0218-due-personal-targets.md) | 已接受，2026-12-15 | 私有数据库，Issue #797，`ORG-065` | 清除个人对象及其跟进分配、项目和机构关系历史，保留未支持的依赖 |
 
 ## 按主题查找
 
