@@ -398,4 +398,10 @@ END
 $release_v2$;
 
 SET CONSTRAINTS ALL IMMEDIATE;
+\set author_project a1732000-0000-4000-8000-000000000001
+CREATE TEMP VIEW author_report AS
+SELECT app_private.execute_management_current_city_contact_session_report_v2(
+  :'author_project'::uuid, data_cutoff_utc
+) AS report FROM fixture_0173_clock;
+\ir shared/organization_report_author_equivalence.sql
 ROLLBACK;

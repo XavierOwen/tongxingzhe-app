@@ -307,4 +307,11 @@ $versioned_definition$;
 \endif
 
 RESET ROLE;
+\if :legacy_consent_week
+\else
+\set author_project 6c903000-0000-4000-8000-000000000001
+CREATE TEMP VIEW author_report AS SELECT pg_temp.vostok_consent_report('2023-12-17 19:30Z'::timestamptz) AS report;
+\ir shared/organization_report_author_equivalence.sql
+\endif
+
 ROLLBACK;
