@@ -68,7 +68,8 @@ END $activate$;
 SELECT result FROM fixture_0142_context c,LATERAL app_data.update_promotion_target_relationship(c.app_user_id,c.workspace_id,c.project_id,
   '7f420000-0000-4000-8000-00000000000a',1,1,'active','0142 original current project note','progress_update',NULL,'0142-real-parent-head',NULL) updated;
 CREATE TEMP TABLE fixture_0142_contacts(contact text PRIMARY KEY,project_name text,kind text) ON COMMIT DROP;
-INSERT INTO fixture_0142_contacts VALUES ('0142 A | "TEXT": 汉字','a','person'),('0142-a','b','person'),('0142-institution','a','institution');
+INSERT INTO fixture_0142_contacts VALUES ('0142 A | "TEXT": 汉字','a','person'),('0142-a','b','person'),
+  ('0142-institution','a','institution'),('0142-known-source-contact','a','person');
 CREATE FUNCTION pg_temp.fixture_0142_submit(contact text) RETURNS void LANGUAGE plpgsql AS $function$
 DECLARE c record; result record;
 BEGIN
@@ -83,13 +84,16 @@ BEGIN
    'reachCount',2,'interestLevel',3,
    'answers',jsonb_build_array(jsonb_build_object('questionId','old_' || c.name,'state','answered','type',CASE c.name WHEN 'b' THEN 'long_text' ELSE 'boolean' END,
     'value',CASE c.name WHEN 'b' THEN to_jsonb('0142 B original text: 汉字'::text) ELSE 'true'::jsonb END)),
-   'targetLinks',jsonb_build_array(jsonb_build_object('targetId','7f420000-0000-4000-8000-00000000000e','targetType','person','responseLevel',1,
-    'followUpConsent','no','institutionRepresentativeConfirmed',false,'confirmStageZero',true)))
+   'targetLinks',jsonb_build_array(jsonb_build_object('targetId',CASE WHEN contact='0142-known-source-contact'
+      THEN '7f420000-0000-4000-8000-00000000000a' ELSE '7f420000-0000-4000-8000-00000000000e' END,
+    'targetType','person','responseLevel',1,'followUpConsent','no','institutionRepresentativeConfirmed',false,'confirmStageZero',true)))
   || CASE WHEN contact = '0142 A | "TEXT": 汉字' THEN jsonb_build_object('locationSource',jsonb_build_object('kind','captured_coordinates','latitude',41.7897,'longitude',-87.5997,'accuracyMeters',8.5,
    'resolverContractVersion','canonical-region-resolution:v1','regionTreeContentFingerprint',(SELECT content_fingerprint FROM app_data.canonical_region_tree_releases WHERE tree_version = '0142-region-v1'))) ELSE '{}'::jsonb END) s;
  IF result.result_code <> 'accepted' THEN RAISE EXCEPTION '0142 submit rejected: %',row_to_json(result); END IF;
 END $function$;
 SELECT pg_temp.fixture_0142_submit(contact) FROM fixture_0142_contacts ORDER BY contact COLLATE "C";
+-- This control has no pending assignment. Keep it out of the affected-contact list.
+DELETE FROM fixture_0142_contacts WHERE contact='0142-known-source-contact';
 CREATE TEMP TABLE fixture_0142_pending(kind text,contact text,pending_fact_id uuid,source_target_id uuid,original_revision integer,response integer,consent text,representative boolean,entry boolean) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.fixture_0142_stage(contact text,source uuid,response integer,consent text,representative boolean,entry boolean) RETURNS void LANGUAGE plpgsql AS $function$
 DECLARE c record; generation uuid; revision integer; pending uuid;
@@ -154,6 +158,13 @@ BEGIN
     END LOOP;
   END LOOP;
 END $project_pending$;
+-- These existing-source writes exercise both endpoint generations. The row and
+-- its revision must remain keyed to the original targets when confirmation ends
+-- the two merges.
+SELECT app_data.create_target_institution_relationship(c.app_user_id,c.workspace_id,b.project_id,
+  '7f420000-0000-4000-8000-00000000000a','7f420000-0000-4000-8000-00000000000c',
+  'partnership_service','0142 known-source cross-generation relationship','0142-known-source-institution-relationship')
+FROM fixture_0142_context c,fixture_0142_projects b WHERE b.name='b';
 SELECT count(*) FROM app_data.select_personal_project_context('https://synthetic-0142.example.test','owner',(SELECT project_id FROM fixture_0142_projects WHERE name='b'));
 CREATE TEMP TABLE fixture_0142_plans AS
 SELECT pair.kind,pair.generation_id,gen_random_uuid() AS request_id,
@@ -211,6 +222,33 @@ CREATE TEMP TABLE fixture_0142_before_project_revisions AS SELECT * FROM app_dat
 CREATE TEMP TABLE fixture_0142_project_payloads AS SELECT header.*,payload.new_stage,payload.new_lifecycle_status,payload.follow_up_note,payload.reason_code,payload.reason_detail,pending.source_target_id
 FROM fixture_0142_project_pending pending JOIN app_private.personal_merge_unassigned_project_relationship_requests_v1 header USING(pending_fact_id)
 JOIN app_data.personal_merge_unassigned_project_relationship_facts_v1 payload USING(pending_fact_id);
+-- Capture actual bound rows, not just their counts. Project relationships
+-- can change stage during confirmation, so compare only their original keys.
+CREATE TEMP VIEW fixture_0142_bound AS
+WITH generations AS (SELECT generation_id FROM fixture_0142_pairs)
+SELECT 'contact' AS kind, to_jsonb(l) AS fact FROM app_data.contact_target_links l
+WHERE l.merge_generation_id IN (SELECT * FROM generations)
+UNION ALL
+SELECT 'project', jsonb_build_array(r.promotion_target_id,r.project_id,r.merge_generation_id)
+FROM app_data.promotion_target_project_relationships r
+-- These relationships predate activation. Their original NULL binding
+-- must remain NULL even when a later revision has a generation.
+WHERE r.promotion_target_id IN (
+  SELECT promotion_target_id FROM app_private.personal_target_merge_generation_members_v1
+  WHERE generation_id IN (SELECT * FROM generations)
+)
+UNION ALL
+SELECT 'project_revision',to_jsonb(v) FROM app_data.promotion_target_relationship_revisions v
+WHERE v.merge_generation_id IN (SELECT * FROM generations)
+UNION ALL
+SELECT 'institution',to_jsonb(i) FROM app_data.promotion_target_institution_relationships i
+WHERE i.person_merge_generation_id IN (SELECT * FROM generations)
+  AND i.institution_merge_generation_id IN (SELECT * FROM generations)
+UNION ALL
+SELECT 'institution_revision',to_jsonb(v) FROM app_data.promotion_target_institution_relation_revisions v
+WHERE v.person_merge_generation_id IN (SELECT * FROM generations)
+  AND v.institution_merge_generation_id IN (SELECT * FROM generations);
+CREATE TEMP TABLE fixture_0142_bound_before AS TABLE fixture_0142_bound;
 CREATE TEMP TABLE fixture_0142_before_state AS SELECT pg_temp.fixture_database_state() AS state;
 
 SELECT pg_temp.fixture_0142_expect('55000',format('SELECT app_private.confirm_personal_merge_contact_resolutions_v1(%L,%L,%L,%L,%L,%L,%L,%L,%L::jsonb,%L::jsonb)',
@@ -476,6 +514,11 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM app_private.personal_target_merge_active_members_v1 WHERE generation_id IN(SELECT generation_id FROM fixture_0142_pairs))
     AND NOT EXISTS(SELECT 1 FROM app_data.personal_merge_unassigned_project_relationship_facts_v1 WHERE pending_fact_id IN(SELECT pending_fact_id FROM fixture_0142_project_pending)),
     'joint receipt, single end, active members, or project consumption count differs');
+  PERFORM pg_temp.assert_0142((SELECT count(DISTINCT kind) FROM fixture_0142_bound_before)=5,
+    'expected known-source controls for all five kinds');
+  PERFORM pg_temp.assert_0142(NOT EXISTS(
+    TABLE fixture_0142_bound_before EXCEPT ALL TABLE fixture_0142_bound),
+    'mixed confirmation lost original source keys or historical facts');
   PERFORM pg_temp.assert_0142((SELECT jsonb_agg(jsonb_build_array(promotion_target_id,project_id) ORDER BY project_id,promotion_target_id) FROM app_data.promotion_target_project_relationships)=
       (SELECT jsonb_agg(jsonb_build_array(promotion_target_id,project_id) ORDER BY project_id,promotion_target_id) FROM fixture_0142_before_relations)
     AND NOT EXISTS(SELECT 1 FROM fixture_0142_before_project_revisions old LEFT JOIN app_data.promotion_target_relationship_revisions live USING(promotion_target_id,project_id,revision_number)
