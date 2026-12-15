@@ -21,6 +21,8 @@
 | [个人计划 0021](../../backend/database/migrations/0021_personal_action_plans.sql)（主表与版本表） | 主表分别引用账号、workspace、project；版本表仅经 `plan_id` 回指主表 | 主表 FK 均为 `ON DELETE RESTRICT`，版本 FK 阻止删主表，版本 UPDATE/DELETE 触发器拒绝。0109 对命中组织 workspace/project 的计划作 cross-root 检查；[ADR-0191](../adr/0191-organization-purge-uses-exact-row-transaction-authorizations.md) 明确个人 plan guard 关闭。字段组合一致性由授权函数检查，单列 FK 不保证 |
 | [个人提醒 0022](../../backend/database/migrations/0022_personal_action_reminders.sql)（主表与版本表） | 主表分别引用账号、workspace、project；版本表仅经 `reminder_id` 回指主表 | 主表 FK 均为 `ON DELETE RESTRICT`，版本 FK 阻止删主表，版本 UPDATE/DELETE 触发器拒绝。0109 对命中组织 workspace/project 的提醒作 cross-root 检查；[ADR-0191](../adr/0191-organization-purge-uses-exact-row-transaction-authorizations.md) 明确个人 reminder guard 关闭。字段组合一致性由授权函数检查，单列 FK 不保证 |
 
+草稿与尝试需分别追踪。[0005](../../backend/database/migrations/0005_regions_and_private_draft_sync.sql) 使已删除的草稿仍保留正文，[0014](../../backend/database/migrations/0014_questionnaire_draft_upgrades.sql) 还用同一账号的复合外键关联升级来源。[0008](../../backend/database/migrations/0008_contact_attempts.sql) 的尝试可以通过 `linked_contact_id` 引用已提交接触。清除草稿时不能沿 `sourceAttemptId` 把尝试或接触一并删除。
+
 ## 同步、回执和分析副本
 
 这四张表都始于 [0003 的第 132–203 行](../../backend/database/migrations/0003_contact_sync.sql)。[0109 组织终结清除](../../backend/database/migrations/0109_organization_purge_finalizer.sql)第 206、504、549、552、605 行给出了可复用的归属核对线索。账号注销时应保留组织事实，不能照搬组织清除的删除范围。
@@ -42,4 +44,4 @@
 
 ## 下一项只读任务
 
-> 只读核对 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005` 账号期满依赖；计划样本基于 `b5a43bb`。从个人草稿、接触尝试、`change_feed` 历史及相关 `processed_commands`、`contact_audit_events`、`warehouse_outbox` 回执/副本依赖出发，追到后续迁移中仍有效的约束、触发器和 0109 组织清除边界。每张表一行，列出账号与空间引用路径、跨表依赖、阻止清除的约束、证据文件及行号，并标出结构无法判断之处。只读，不查真实数据、不执行 SQL、不改文件；涉及更改保留规则或删除顺序时交回负责人。
+> 只读核对 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005` 账号期满依赖。以个人接触及修订为起点，查找管理报告、历史贡献、对象合并和来源登记对它们的直接引用。区分普通外键、按文本匹配的副本和不可变触发器。交付表名、归属证据、删除限制及文件行号。只读，不查真实数据、不执行 SQL、不改文件。涉及自然人身份、贡献者统计或保留规则时交回负责人。
