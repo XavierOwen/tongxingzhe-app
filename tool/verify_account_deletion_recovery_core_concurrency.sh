@@ -271,12 +271,13 @@ pending_cycle="$(new_uuid)"; restored_cycle="$(new_uuid)"; restored_request="$(n
 run_psql --quiet --command="$(request_sql "$pending_actor" "$pending_cycle")
   $(request_sql "$restored_actor" "$restored_cycle") $(restore_sql "$restored_actor" "$restored_request" "$restored_cycle")" >/dev/null
 for isolation in 'REPEATABLE READ' SERIALIZABLE 'READ UNCOMMITTED'; do
-  for operation in request-first request-replay restore-first restore-replay; do
+  for operation in request-first request-replay restore-first restore-replay governance-unlink; do
     case "$operation" in
       request-first) statement="$(request_sql "$isolation_actor" "$(new_uuid)")"; message='account deletion requires read committed' ;;
       request-replay) statement="$(request_sql "$pending_actor" "$pending_cycle")"; message='account deletion requires read committed' ;;
       restore-first) statement="$(restore_sql "$pending_actor" "$(new_uuid)" "$pending_cycle")"; message='account restoration requires read committed' ;;
       restore-replay) statement="$(restore_sql "$restored_actor" "$restored_request" "$restored_cycle")"; message='account restoration requires read committed' ;;
+      governance-unlink) statement="SELECT * FROM app_private.unlink_due_account_governance_claims_v1('$pending_actor','$pending_cycle');"; message='account expiry requires read committed' ;;
     esac
     before_state="$(lifecycle_state)"
     if run_psql --quiet --command="BEGIN ISOLATION LEVEL $isolation; $statement COMMIT;" >"$temporary_directory/isolation.out" 2>&1; then
@@ -357,4 +358,26 @@ assert_true workspace-cleared "SELECT NOT EXISTS (SELECT FROM app_data.workspace
   AND NOT EXISTS (SELECT FROM app_data.promotion_targets WHERE workspace_id='$workspace')
   AND NOT EXISTS (SELECT FROM app_private.account_target_delete_keys_v1)
   AND EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle');"
-echo 'Account deletion/recovery, personal writers and workspace expiry concurrency passed.'
+echo '0225 a new invitation committed during the account wait requires a fresh lock set'
+actor="$(new_actor)"; inviter="$(new_actor)"; cycle="$(new_uuid)"; invitation="$(new_uuid)"
+new_organization "$inviter"
+unlink="SELECT * FROM app_private.unlink_due_account_governance_claims_v1('$actor','$cycle');"
+holder="SELECT * FROM app_private.create_organization_directed_account_invitation_v1(
+  '$inviter','$invitation','$organization_id','$actor');
+  $(request_sql "$actor" "$cycle")
+  SET LOCAL session_replication_role=replica;
+  UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
+    WHERE app_user_id='$actor';
+  UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
+    WHERE request_id='$cycle';
+  SET LOCAL session_replication_role=origin;"
+run_race claims-changed "$holder" "$unlink" 40001 'account governance claims changed' \
+  '' "account-governance-unlink:$cycle"
+assert_true no-partial-unlink "SELECT EXISTS (SELECT FROM app_private.organization_directed_account_invitation_request_claims
+    WHERE invitation_id='$invitation' AND target_app_user_id='$actor' AND inviter_app_user_id='$inviter')
+  AND NOT EXISTS (SELECT FROM app_private.account_governance_unlink_completions_v1 WHERE deletion_request_id='$cycle');"
+run_race claims-retry "$unlink" "$unlink" success '' "account-governance-unlink:$cycle"
+assert_equal_receipts "$cycle" 2
+assert_true claims-unlinked "SELECT EXISTS (SELECT FROM app_private.organization_directed_account_invitation_request_claims
+  WHERE invitation_id='$invitation' AND target_app_user_id IS NULL AND inviter_app_user_id='$inviter');"
+echo 'Account deletion/recovery, personal writers, workspace expiry and governance claim concurrency passed.'
