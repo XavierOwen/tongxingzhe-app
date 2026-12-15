@@ -1,5 +1,11 @@
 ## Agent skills
 
+### Current work
+
+Read [the delivery roadmap](docs/ROADMAP.md) and the assigned issue first. Use the linked requirement IDs and ADRs for the task. The roadmap describes future stages too. A parent issue or a green build alone does not authorize runtime access, deployment or closing a release gate.
+
+For a bounded handoff, specify one result, the files in scope, behavior to preserve, evidence to return and when to stop. Delegate reference inventories, agreed synthetic fixtures and documentation to a low-cost worker when available. Keep decisions on deletion, authorship, permissions and transaction boundaries with the lead. Report unresolved cases without guessing.
+
 ### Issue tracker
 
 Issues and PRDs are tracked in GitHub Issues via the `gh` CLI. See `docs/agents/issue-tracker.md`.

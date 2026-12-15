@@ -2,7 +2,8 @@
 
 - Spec ID：`TXZ-SPEC-001`
 - 版本：`1.1`
-- 更新日期：2026-08-03
+- 1.1 确认日期：2026-08-03
+- 实施路线更新：2026-12-14，见[开发路线](./ROADMAP.md)
 - 状态：**1.0 已于 2026-07-31 确认；1.1 的五项设计调整已于 2026-08-03 确认；后续实施必须通过本 Spec 对应的 GitHub Issues**
 - 覆盖范围：iOS、Android、Web、macOS、Windows、Linux 六平台正式 App
 
@@ -16,7 +17,7 @@
 2. [ADR 索引](./adr/README.md) 记录已接受单项决策的状态和取代关系；
 3. 本 Spec 定义产品全貌、交付顺序与验收条件；
 4. [`docs/research/`](./research/) 提供技术证据与备选比较；
-5. 当前代码只代表 legacy demo 现状，冲突时不得覆盖已确认需求。
+5. 当前代码、测试与对应提交记录说明已交付的行为。实现与需求有差异时，须明确记录差距，不能据此改写已确认需求。
 
 如本 Spec 与已接受 ADR 冲突，以最新 ADR 为准并同步修正 Spec。早期 legacy Demo 的项目设计只保留在 Git 历史中，不再属于现行规范。
 
@@ -4037,6 +4038,8 @@ Drift、HTTP、Auth、Location、Notification 等 Adapter
 
 ## 12. 交付切片与验收顺序
 
+当前优先级、各阶段的完成条件与可分派任务见[开发路线](./ROADMAP.md)。本节保留各切片的依赖和验收要求。私有数据库子票可以先行验收，涉及设备、部署或完整业务流程的父票仍需相应证据。
+
 以下切片只是依赖顺序，不是功能删减。除非新的 ADR 明确修改，前文所有需求都属于完整产品范围；每个切片都必须形成可运行、可测试、可解释的端到端增量。
 
 ### Slice 0：安全地基与可测试接缝
@@ -4499,14 +4502,13 @@ actor／request 的精确重放先返回历史 generation，即使 receipt 已�
 
 后续实现以 GitHub 父 Issue、Slice 0 至 7 子票和独立发布门槛控制范围。不以口头理解取代 requirement ID、测试和 Definition of Done。
 
-GitHub 实施地图为 [#1](https://github.com/XavierOwen/tongxingzhe-app/issues/1)。[#2 Slice 0](https://github.com/XavierOwen/tongxingzhe-app/issues/2)、[#3 Slice 1](https://github.com/XavierOwen/tongxingzhe-app/issues/3) 和 [#4 Slice 2](https://github.com/XavierOwen/tongxingzhe-app/issues/4) 已完成，下一实施前沿是 [#5 Slice 3](https://github.com/XavierOwen/tongxingzhe-app/issues/5)。后续切片依次为 [#6](https://github.com/XavierOwen/tongxingzhe-app/issues/6)、[#7](https://github.com/XavierOwen/tongxingzhe-app/issues/7)、[#8](https://github.com/XavierOwen/tongxingzhe-app/issues/8) 和 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9)。Android、Windows、Linux 的认证与安全存储运行时证据由 [#11](https://github.com/XavierOwen/tongxingzhe-app/issues/11) 并行推进；它不阻塞 Slice 3，但阻塞首个公开版本。
+GitHub 实施地图为 [#1](https://github.com/XavierOwen/tongxingzhe-app/issues/1)。当前主线为 [#9 Slice 7](https://github.com/XavierOwen/tongxingzhe-app/issues/9)。先按 §5.7 的 `ORG-005`、`ORG-050` 至 `ORG-059` 区分账号恢复、历史贡献来源去关联和期满清除，再按 §5.6.5 核对可逆拆分。组织历史事实须保留，个人空间须清除。账号删除和组织删除各用自己的期限与执行范围。
 
 批准后的执行规则：
 
-1. 创建一个带 `ready-for-agent` 标签的 GitHub 父 Issue，链接本 Spec、`CONTEXT.md` 和关键 ADR；
-2. 按 Slice 0 至 7 创建有依赖关系的子 Issue，每张票只包含可独立验收的垂直切片，并引用适用 requirement ID、测试和 Definition of Done；
-3. 先实施 Slice 0，不在同一 PR 中顺带重写未进入当前票的整个 App；
-4. 后续需求变更先判断应更新领域词汇、ADR、Spec、指标定义还是实现票，再同步修改测试、代码和说明书。
+1. 在现有父票下按依赖拆分可独立验收的工作，引用适用的 requirement ID、ADR、测试和 Definition of Done。
+2. 同一业务结果的关联变更可在同一 PR 交付。超出票据范围的变更单独评估。
+3. 需求变化时，先判断应更新领域词汇、ADR、Spec、指标定义还是实现票，再同步修改测试、代码和说明书。
 
 本次批准只授权按 Issues 组织后续实施，不授权跳过票据范围、隐私门槛或发布检查进行整库重写。
 
