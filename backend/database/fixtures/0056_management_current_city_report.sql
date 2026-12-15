@@ -4,6 +4,32 @@
 
 BEGIN;
 
+-- A UTC second like :41.701Z contains the latitude sentinel. Exclude only
+-- well-formed timestamps at the two approved publication evidence paths.
+CREATE FUNCTION pg_temp.has_0056_latitude(document jsonb)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE field_name text;
+BEGIN
+  FOREACH field_name IN ARRAY ARRAY['tree_published_at_utc','selection_evidence_at_utc'] LOOP
+    IF document->'target_context'->>field_name ~
+      '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
+    THEN document := document #- ARRAY['target_context',field_name]; END IF;
+  END LOOP;
+  RETURN document::text LIKE '%41.70%';
+END $$;
+
+DO $clock_collision$
+DECLARE evidence jsonb := '{"target_context":{"tree_published_at_utc":"2026-12-15T05:30:41.701Z",
+  "selection_evidence_at_utc":"2026-12-15T05:30:41.701Z"}}';
+BEGIN
+  IF pg_temp.has_0056_latitude(evidence)
+    OR NOT pg_temp.has_0056_latitude(evidence || '{"latitude":41.70}')
+    OR NOT pg_temp.has_0056_latitude(evidence || '{"note":"41.701"}')
+    OR NOT pg_temp.has_0056_latitude('{"target_context":{"tree_published_at_utc":"41.701"}}')
+  THEN RAISE EXCEPTION '0056 latitude check confused publication time and coordinates'; END IF;
+END
+$clock_collision$;
+
 DO $contract_fixture$
 DECLARE
   canonical_document jsonb;
@@ -1033,7 +1059,7 @@ BEGIN
   IF report_document::text LIKE '%fixture-6an-source-%'
     OR report_document::text LIKE '%fixture-6an-%-u%'
     OR report_document::text LIKE '%Private%'
-    OR report_document::text LIKE '%41.70%'
+    OR pg_temp.has_0056_latitude(report_document)
     OR report_document::text LIKE '%-87.%'
     OR report_document::text LIKE
       '%6a110000-0000-4000-8000-00000000000%'
