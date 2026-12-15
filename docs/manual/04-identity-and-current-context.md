@@ -2109,6 +2109,15 @@ completion 只有 cycle UUID 和完成时间，没有 actor、source、组织或
 保存先取得账号行的 `FOR KEY SHARE` 锁，0133 的状态转换取 `FOR UPDATE`。申请先行时，后来保存的命令等待申请提交并按新状态拒绝。保存先行时，申请等已开始的命令完成，保留其结果供恢复后重试。这个锁模式也兼容混合拆分已经使用的 `FOR NO KEY UPDATE`。参见[双会话检查](../../tool/verify_account_deletion_recovery_core_concurrency.sh)和[升级夹具](../../backend/database/fixtures/0221_pending_account_contact_sync.sql)。
 
 
+### 3.60 同一作者的个人记录与组织事实（#791，MANUAL-211）
+
+甲在个人空间记录接触，明确向组织贡献了一份核心副本，也在组织空间写过另一条记录。账号到期后，只凭作者 ID 删除会误删组织事实。先按 [0135](../../backend/database/migrations/0135_account_history_contribution_unlink.sql) 去除贡献副本的来源关联，并清除私人草稿。再由可信事务调用 `app_private.purge_due_personal_contact_history_v1(user UUID, cycle UUID)`，按个人空间和项目核对每条记录。仍有合并证明或其他依赖时回滚。
+
+每份修订可能带有地点来源。待解析地点还能生成单独的异常编号。删除时先处理编号，再处理地点来源，最后处理修订和接触。两种不可变记录各自使用一次性逐行凭据，普通修改、删除仍被拒绝。回执按事件游标、接触审计或冲突记录归属，无法判定的失败回执仍留在库中。
+
+[合成夹具](../../backend/database/fixtures/0222_due_personal_contact_history.sql)在最后写完成记录时注入失败，逐表比较回滚前后的数据。随后正常执行并重放，检查其他人、组织成员、组织接触与贡献副本仍在。这里只清除当前数据库中的直接副本，设备和已发往外部的资料另验。
+
+
 ## 4. PostgreSQL transaction 建立哪些事实
 
 `0002_identity_context.sql` 创建五张最小表：
