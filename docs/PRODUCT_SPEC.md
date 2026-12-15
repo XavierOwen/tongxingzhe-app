@@ -695,6 +695,13 @@ MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资�
 | `ORG-058` | 私有去关联使用 cycle lock、全部 confirmation request UUID 升序、本人 user row、组织 governance UUID 升序；锁后重收集，不得补取晚到 request 锁。新 request／组织范围零写要求重试，组织 purge 导致的范围缩小可接受。所有写入与只含 cycle／时间的不可变 completion 原子提交，空范围与精确重放有固定结果。 |
 | `ORG-059` | 来源去关联不标记账号 deleted，不替换原生组织作者，不改 contributor 统计，不删除个人数据或成员关系；PUBLIC／runtime 封闭，无 Backend／HTTP／UI、scheduler 或生产入口，不能据此称 ORG-005 或全部作者匿名化完成。 |
 
+#### 私人计划与提醒的账号期满处理（#785）
+
+`ORG-060`　计划与提醒在账号申请删除后冻结，恢复后可读取原数据及重放原请求。保存与申请通过同一账号行串行。只有当前仍在等待删除、申请凭据一致且已到 720 小时截止点的账号，才允许可信内部调用清除本人个人空间内的计划、提醒和全部版本。账号、空间或项目归属矛盾时整批拒绝。保留他人的版本、组织事实及原账号状态，设备通知另验。
+
+`TEST-219`／`MANUAL-208`　从 0218 已接受的恢复期写入升级，验证原文不变、冻结、锁等待、恢复重放、旧周期拒绝、失败回滚和期满重放。见 [ADR-0214](adr/0214-due-account-planning.md)。
+
+
 #### Slice 7B Spec：固定组织原子创建与首位所有者合同
 
 7B 接续 Slice 7A 的 request-scoped 身份资格，但不把 Auth user object 或邮箱确认事实写入业务数据库。
