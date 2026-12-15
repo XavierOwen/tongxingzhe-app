@@ -298,3 +298,28 @@ for isolation in 'REPEATABLE READ' SERIALIZABLE 'READ UNCOMMITTED'; do
   done
 done
 echo '0135 account history contribution unlink concurrency passed.'
+
+echo '0227 lock governance requests before contributions and contributions before the actor'
+new_case combined-lock-order
+invitation="$(run_psql -At -c "SELECT invitation_id FROM app_private.organization_directed_account_invitation_request_claims
+  WHERE target_app_user_id='$actor' AND organization_workspace_id='$organization';")"
+combined="SELECT * FROM app_private.expire_due_account_workspace_and_memberships_v1('$actor','$cycle');"
+run_race combined-order "SELECT pg_advisory_xact_lock(hashtextextended('personal-history-contribution-confirmation:$request',0));" \
+  "$combined" success '' "personal-history-contribution-confirmation:$request" '' \
+  "organization-directed-account-invitation-request:$invitation"
+assert_true combined-complete "SELECT NOT EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id='$personal_workspace')
+  AND EXISTS (SELECT FROM app_data.organization_memberships WHERE app_user_id='$actor' AND inactive_from_utc IS NOT NULL);"
+
+new_case combined-late-request yes
+late_preview="$(run_psql -At -c "SELECT preview_id FROM ($(preview_sql "$target_project")) receipt;")"
+late_request="$(new_uuid)"
+combined="SELECT * FROM app_private.expire_due_account_workspace_and_memberships_v1('$actor','$cycle');"
+run_race combined-changed "SELECT app_user_id FROM app_data.app_users WHERE app_user_id='$actor' FOR NO KEY UPDATE;" \
+  "$combined" 40001 'account expiry scope changed' '' \
+  "$(confirm_sql "$late_request" "$late_preview") $(begin_pending_sql)" "personal-history-contribution-confirmation:$request"
+run_race combined-retry "$combined" "$combined" success '' "account-governance-unlink:$cycle"
+first="$(grep -F "$cycle|" "$temporary_directory/holder.out" | head -1)"
+second="$(grep -F "$cycle|" "$temporary_directory/waiter.out" | head -1)"
+[[ "$first" == "$second" && "$(awk -F'|' '{print NF}' <<<"$first")" -eq 3 ]] \
+  || { echo '0227 combined replay mismatch' >&2; exit 1; }
+echo '0227 combined expiry lock order, scope retry and exact replay passed.'
