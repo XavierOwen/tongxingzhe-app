@@ -48,10 +48,32 @@
 
 ## 需由负责人决定
 
-1. 组织接触、修订、共享跟进和审计各自如何解除作者引用，既不能反查自然人，也不能让统计把多个已删除成员误算成同一位贡献者。
+1. 组织接触的贡献者分组方式已由 [ADR-0222](../adr/0222-organization-scoped-random-author-identifiers-after-account-deletion.md) 确定。修订、共享跟进和审计各自保留哪些信息，仍需单独确定。
 2. 个人空间中各类导入导出、预览和调度回执应在何时清除，哪些审计必须保留。既有不可变约束未提供清除例外时，不得跳过约束。
 3. 对每条写入路径明确当前删除周期、截止点、旧周期拒绝、回滚与重放的预期。区分数据库可证明的结果和外部认证、缓存、备份或部署仍需提供的证据。
 
+## 期满后仍有多少组织历史引用
+
+[0229](../../backend/database/migrations/0229_due_organization_author_scope.sql) 的私有函数 `app_private.due_organization_author_scope_v1(账号 UUID, 删除请求 UUID)` 先锁定账号并核对当前周期与截止时间，再按接触所属的组织空间返回计数。每个有记录的组织一行。没有结果只说明这两类引用为空。
+
+- `authored_contacts` 按接触计数。一条接触有多次修订也只算一次。
+- `edited_revisions` 按修订计数。本人修订他人的接触也计入，只有修订的组织同样返回。
+
+两项在同一条查询中读取，保留历史项目和成员离开后的引用。函数不分配随机键，不写回原表，不向 runtime 授权。账号行锁持续到事务结束，不能把这份计数当作后续写操作的完整清单。实际去关联前仍需按组织锁序核对具体事实，并处理报告与其他可反查身份的副本。
+
+### 在隔离测试库复现 0227 升级
+
+使用 `tool/postgres_migrate.sh` 和仅含 0001 至 0227 的临时 `MIGRATION_DIR` 建空库。用同一个库运行下列步骤。0228 只有回滚夹具，没有迁移。旧库模式会提交合成数据，完成后销毁测试库。
+
+```bash
+fixture=backend/database/fixtures/0229_due_organization_author_scope.sql
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v seed_0227_scope=1 -f "$fixture"
+MIGRATION_DIR="$PWD/backend/database/migrations" bash tool/postgres_migrate.sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v check_0227_scope=1 -f "$fixture"
+```
+
+检查先比较升级前后的业务表，再验证到期前和旧请求均被拒绝。将合成周期移至截止点后连续查询两次，两个组织的接触数与修订数应分别为 (1, 3) 和 (0, 1)。
+
 ## 下一项只读任务
 
-> 只读核对 [#9](https://github.com/XavierOwen/tongxingzhe-app/issues/9) 的 `ORG-005`。从组织空间里已保留的接触和修订出发，追踪作者字段、成员记录及管理报告如何关联到账号，查出统计按哪个键区分贡献者。交付表名、键、读取函数、约束与文件行号。标明哪些引用在 0227 后仍存在，区分直接关联和推断。只读，不查真实数据、不执行 SQL、不改文件。不得自行选择匿名标识或改写统计口径。
+> 沿组织共享跟进事实追踪执行人、创建人及修订者的引用。区分当前分配和不可变历史，列出实际表、字段、外键和读取函数，并注明 0227 期满处理后还保留哪些引用。0229 只统计接触和接触修订，不能推断共享跟进也已覆盖。只读仓库，不查真实数据，不改变保留规则。

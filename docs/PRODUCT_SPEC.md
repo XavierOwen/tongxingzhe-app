@@ -758,6 +758,10 @@ MANUAL-158／TEST-169 只覆盖这一私有层，不提供普通关系写回资�
 
 `TEST-228`　回滚式临时模拟表证明期满作者每组织随机 UUID、组织内跨项目同键、不同作者和跨组织异键；修订者语义独立，丢弃临时映射后重试复用已保留键。调用真实 contact-session 隐私函数验证报告保护结果保持不变，并证明统一匿名号与每接触随机号各自造成阈值误判。见 [ADR-0222](adr/0222-organization-scoped-random-author-identifiers-after-account-deletion.md)。该证明不代表全库匿名化；成员、快照、历史来源及其他关联仍须盘点。无生产迁移或 writer。
 
+#### 期满账号的组织历史引用（私有数据库）
+
+`TEST-229`　对当前已到期的删除请求，[按组织分别统计本人创作的接触和本人编辑的修订](research/account-deletion-readiness.md#期满后仍有多少组织历史引用)。交叉修订不重计接触，不遗漏只有修订的组织。排除个人空间，拒绝未到期和过时请求。真实 0227 升级保留历史，不开放 runtime 调用。
+
 #### Slice 7B Spec：固定组织原子创建与首位所有者合同
 
 7B 接续 Slice 7A 的 request-scoped 身份资格，但不把 Auth user object 或邮箱确认事实写入业务数据库。
