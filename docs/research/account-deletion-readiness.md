@@ -74,6 +74,21 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v check_0227_scope=1 -f "$fixture"
 
 检查先比较升级前后的业务表，再验证到期前和旧请求均被拒绝。将合成周期移至截止点后连续查询两次，两个组织的接触数与修订数应分别为 (1, 3) 和 (0, 1)。
 
+## 共享跟进仍保留的账号引用
+
+[0230](../../backend/database/migrations/0230_due_organization_followup_scope.sql) 的私有函数 `app_private.due_organization_followup_scope_v1(账号 UUID, 删除请求 UUID)` 沿用 0229 的到期检查。每个组织只返回有记录的角色及对应行数。访问事件按事件记载的空间计入，其余按对象所属空间计入。不读取备注内容。
+
+| 来源 | 角色 | 计数依据 |
+| --- | --- | --- |
+| [0016](../../backend/database/migrations/0016_promotion_target_directory.sql) 对象与创建请求 | `target_creator`、`creation_request` | 分别统计创建者和请求发起人 |
+| 0016 分配 | `open_assignee`、`ended_assignee`、`assigned_by` | 以 `ended_at` 区分尚未结束与历史受分配记录。分配人另计，包含两种状态 |
+| 0016 访问事件 | `access_event` | 统计操作者的事件条数 |
+| [0017](../../backend/database/migrations/0017_contact_target_links.sql) 和 [0018](../../backend/database/migrations/0018_promotion_target_relationship_audit.sql) 项目关系 | `relationship_establisher`、`relationship_updater`、`relationship_revision` | 分别统计建立人、当前投影的最后更新人、逐条历史修订者 |
+
+同一人给自己分配一次，会同时计入受分配人和分配人。各行相加不能得出对象数或人数。0227 结束成员关系后，未结束的分配仍可能存在，不能凭此判断账号仍有访问权。此查询不结束分配，也不改写历史。
+
+升级验证沿用上一节步骤，将基线切到 0229，夹具改为 `0230_due_organization_followup_scope.sql`，变量分别改为 `seed_0229_scope` 和 `check_0229_scope`。
+
 ## 下一项只读任务
 
-> 沿组织共享跟进事实追踪执行人、创建人及修订者的引用。区分当前分配和不可变历史，列出实际表、字段、外键和读取函数，并注明 0227 期满处理后还保留哪些引用。0229 只统计接触和接触修订，不能推断共享跟进也已覆盖。只读仓库，不查真实数据，不改变保留规则。
+> 核对账号期满后仍保留的组织成员历史、项目成员历史和所有权记录。区分已结束、尚未结束和未来时段，列出直接账号引用及经成员键间接关联的路径。只读仓库，不查真实数据，不修改保留规则。
