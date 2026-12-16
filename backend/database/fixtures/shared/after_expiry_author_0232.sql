@@ -11,6 +11,7 @@ CREATE TEMP TABLE mixed_before_0232 AS TABLE mixed_report_0232;
 \ir organization_author_purge_0233.sql
 \ir author_transition_0232.sql
 \ir author_report_readers_0232.sql
+\ir joint_conflict_author_0235.sql
 DO $mixed$
 DECLARE a record; saved jsonb;
 BEGIN
