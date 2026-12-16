@@ -7,6 +7,8 @@ SELECT app_private.build_management_contact_session_report_v1(
   'UTC','2030-01-21 00:00:00+00'::timestamptz) AS report
 FROM report_fixture_0227;
 CREATE TEMP TABLE mixed_before_0232 AS TABLE mixed_report_0232;
+-- Same rows and actor before and after the candidate schema change.
+\ir organization_author_purge_0233.sql
 \ir author_transition_0232.sql
 \ir author_report_readers_0232.sql
 DO $mixed$
@@ -24,4 +26,5 @@ BEGIN
   THEN RAISE EXCEPTION 'mixed active and deleted authors changed report or expiry replay'; END IF;
 END
 $mixed$;
+\ir organization_author_purge_0233.sql
 \ir restore_author_schema_0232.sql
