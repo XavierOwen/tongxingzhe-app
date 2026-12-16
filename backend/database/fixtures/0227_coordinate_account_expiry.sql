@@ -148,6 +148,11 @@ END
 $failure$;
 DROP TRIGGER fail_0227 ON app_private.personal_workspace_purge_completions_v1;
 
+\if :{?check_0226_scope}
+\else
+\ir shared/account_expiry_rehearsal_0234.sql
+\endif
+
 DO $success$
 DECLARE
   a record;
