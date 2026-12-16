@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 \set fixture_0164_definitions_only true
-\i backend/database/fixtures/0164_management_report_frozen_periods.sql
+\ir 0164_management_report_frozen_periods.sql
 \unset fixture_0164_definitions_only
 
 CREATE TEMP TABLE proof AS
@@ -61,6 +61,8 @@ BEGIN
     JOIN app_data.management_report_capability_grants g ON g.capability_grant_id=r.capability_grant_id
       AND g.project_membership_id=pm.project_membership_id
     WHERE r.release_request_id=p.release_id AND r.requested_by_app_user_id=actor AND m.app_user_id=actor
+      AND r.result_status='approved_baseline' AND r.snapshot_id IS NOT NULL
+      AND pm.project_id=r.project_id AND m.organization_workspace_id=r.organization_workspace_id
       AND g.capability_id='release_management_reports' AND m.inactive_from_utc=transaction_timestamp()
       AND pm.inactive_from_utc=transaction_timestamp() AND g.inactive_from_utc=transaction_timestamp()
       AND to_jsonb(r)=(SELECT document FROM original_release)

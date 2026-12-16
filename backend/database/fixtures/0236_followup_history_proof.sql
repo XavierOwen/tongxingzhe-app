@@ -6,7 +6,7 @@
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 \o /dev/null
-\i backend/database/fixtures/shared/seed_0226_memberships.sql
+\ir shared/seed_0226_memberships.sql
 CREATE TEMP TABLE samples AS
 SELECT CASE WHEN p.organization_workspace_id=a.org_id THEN 'org_a' ELSE 'org_b' END AS label,
  p.organization_workspace_id AS workspace_id,p.project_id,a.app_user_id AS actor,a.other_id,
@@ -127,6 +127,7 @@ $early$;
 
 -- Simulate an invalid cross-workspace project link without changing constraints.
 -- The conflict must be unassignable to either organization in the proof.
+SAVEPOINT inconsistent_scope;
 SET LOCAL session_replication_role=replica;
 UPDATE app_data.promotion_target_relationship_conflicts c
 SET project_id=(SELECT project_id FROM samples WHERE label='org_b')
@@ -141,10 +142,8 @@ BEGIN
   THEN RAISE EXCEPTION '0236 cross-workspace control attributed incorrectly'; END IF;
 END
 $mismatch$;
+ROLLBACK TO inconsistent_scope;
 SET LOCAL session_replication_role=replica;
-UPDATE app_data.promotion_target_relationship_conflicts c
-SET project_id=(SELECT project_id FROM samples WHERE label='org_a')
-WHERE c.conflict_id=(SELECT conflict FROM samples WHERE label='org_a');
 UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
 WHERE app_user_id=(SELECT app_user_id FROM actor_0226);
 UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
