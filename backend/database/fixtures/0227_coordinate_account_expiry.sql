@@ -228,4 +228,9 @@ BEGIN
 END
 $success$;
 SET CONSTRAINTS ALL IMMEDIATE;
+-- The standalone 0226 upgrade still exercises only the original migration.
+\if :{?check_0226_scope}
+\else
+\ir shared/after_expiry_author_0232.sql
+\endif
 ROLLBACK;

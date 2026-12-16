@@ -1,27 +1,28 @@
--- Only in the caller's synthetic project and rollback transaction. Synthetic
--- account rows satisfy the existing FK. They are not a deletion design.
-CREATE TEMP TABLE replacement_authors AS
-SELECT app_user_id, gen_random_uuid() AS new_key
-FROM (SELECT DISTINCT app_user_id FROM app_data.contacts WHERE project_id = :'author_project') authors;
-INSERT INTO app_data.app_users (app_user_id) SELECT new_key FROM replacement_authors;
-
+\set ON_ERROR_STOP on
+-- Capture the unmodified report first. Both schema and grants roll back.
 CREATE TEMP TABLE before_rekey AS SELECT report FROM author_report;
+CREATE TEMP TABLE before_authors AS
+SELECT DISTINCT app_user_id FROM app_data.contacts WHERE project_id=:'author_project';
+\ir author_transition_0232.sql
+\ir author_report_readers_0232.sql
+SELECT pg_temp.unlink_author_0232(app_user_id) FROM before_authors;
 
-UPDATE app_data.contacts c SET app_user_id = a.new_key
-FROM replacement_authors a
-WHERE c.project_id = :'author_project' AND c.app_user_id = a.app_user_id;
-
+CREATE TEMP TABLE after_authors AS
+SELECT app_user_id,deleted_author_key FROM app_data.contacts WHERE project_id=:'author_project';
 DO $proof$
 BEGIN
-  IF (SELECT count(*) FROM replacement_authors) < 3
+  IF (SELECT count(*) FROM before_authors)<3
+    OR EXISTS (SELECT FROM after_authors WHERE app_user_id IS NOT NULL OR deleted_author_key IS NULL)
+    OR (SELECT count(DISTINCT deleted_author_key) FROM after_authors)<>(SELECT count(*) FROM before_authors)
     OR (SELECT report FROM before_rekey) IS NULL
     OR (SELECT report FROM author_report) IS DISTINCT FROM (SELECT report FROM before_rekey)
-  THEN RAISE EXCEPTION 'organization-scoped author substitution changed report'; END IF;
+  THEN RAISE EXCEPTION 'organization-scoped author transition changed report'; END IF;
 END
 $proof$;
 
--- Negative control: collapsing distinct authors must affect this sample.
-UPDATE app_data.contacts SET app_user_id = (SELECT new_key FROM replacement_authors LIMIT 1)
+-- Revert to the original schema before the deliberately incorrect grouping.
+\ir restore_author_schema_0232.sql
+UPDATE app_data.contacts SET app_user_id = (SELECT app_user_id FROM before_authors LIMIT 1)
 WHERE project_id = :'author_project';
 
 DO $control$
