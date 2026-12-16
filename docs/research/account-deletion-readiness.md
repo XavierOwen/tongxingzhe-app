@@ -78,6 +78,8 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v check_0227_scope=1 -f "$fixture"
 
 [0230](../../backend/database/migrations/0230_due_organization_followup_scope.sql) 的私有函数 `app_private.due_organization_followup_scope_v1(账号 UUID, 删除请求 UUID)` 沿用 0229 的到期检查。每个组织只返回有记录的角色及对应行数。访问事件按事件记载的空间计入，其余按对象所属空间计入。不读取备注内容。
 
+[0231 回滚夹具](../../backend/database/fixtures/0231_end_due_organization_followup_assignments.sql)验证期满时只结束该账号作为跟进者的开放组织分配，保留已结束分配及其他成员的开放分配，并检查重复更新无变化、后续失败会回滚。它是合成数据行为验证，不新增生产入口、迁移、授权或持久回执；账号期满调用方接入仍待后续单独实现。
+
 | 来源 | 角色 | 计数依据 |
 | --- | --- | --- |
 | [0016](../../backend/database/migrations/0016_promotion_target_directory.sql) 对象与创建请求 | `target_creator`、`creation_request` | 分别统计创建者和请求发起人 |
