@@ -71,6 +71,7 @@ SELECT c.app_user_id,'0235-'||s,c.contact_id,c.workspace_id,c.project_id,1,2,
 FROM app_data.contacts c CROSS JOIN (VALUES ('pending'),('resolved')) states(s)
 WHERE c.contact_id='0227-report-1-0-1';
 
+\ir conflict_receipt_scope_0238.sql
 DO $proof$
 DECLARE
   a record; changed record; saved jsonb; after_call jsonb; cmd text;
@@ -117,6 +118,7 @@ BEGIN
 END
 $proof$;
 
+\ir conflict_receipt_scope_0238.sql
 SET CONSTRAINTS ALL DEFERRED;
 \ir seed_organization_expiry_0233.sql
 DO $purge$
