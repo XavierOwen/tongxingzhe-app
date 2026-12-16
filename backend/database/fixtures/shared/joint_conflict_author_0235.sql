@@ -14,7 +14,7 @@ ALTER TABLE app_data.contact_revision_conflicts
 CREATE UNIQUE INDEX conflict_commands_0235 ON app_data.contact_revision_conflicts
   (workspace_id,deleted_author_key,command_id) WHERE deleted_author_key IS NOT NULL;
 
-CREATE FUNCTION pg_temp.unlink_joint_0235(actor uuid,cycle uuid)
+CREATE FUNCTION pg_temp.apply_joint_0235(actor uuid,cycle uuid)
 RETURNS TABLE(contacts_changed bigint,conflicts_changed bigint)
 LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 BEGIN
@@ -30,15 +30,6 @@ BEGIN
       AND (c.app_user_id,c.workspace_id,c.project_id) IS DISTINCT FROM
           (f.app_user_id,f.workspace_id,f.project_id)
   ) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='inconsistent conflict source'; END IF;
-  -- 0109 uses the original account plus command id to find these receipts.
-  IF EXISTS (
-    SELECT FROM app_data.contact_revision_conflicts f
-    JOIN app_data.workspaces w USING(workspace_id)
-    JOIN app_data.processed_commands p ON p.app_user_id=f.app_user_id
-      AND p.command_id IN (f.command_id,f.resolution_command_id)
-    WHERE f.app_user_id=actor AND w.workspace_kind='organization'
-  ) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='linked command requires joint handling'; END IF;
-
   WITH replacements AS MATERIALIZED (
     SELECT workspace_id,gen_random_uuid() AS replacement
     FROM (SELECT DISTINCT c.workspace_id FROM app_data.contacts c
@@ -60,6 +51,24 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION pg_temp.unlink_joint_0235(actor uuid,cycle uuid)
+RETURNS TABLE(contacts_changed bigint,conflicts_changed bigint)
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  PERFORM app_private.lock_due_account_cycle_v1(actor,cycle);
+  -- 0109 uses the original account plus command id to find these receipts.
+  IF EXISTS (
+    SELECT FROM app_data.contact_revision_conflicts f
+    JOIN app_data.workspaces w USING(workspace_id)
+    JOIN app_data.processed_commands p ON p.app_user_id=f.app_user_id
+      AND p.command_id IN (f.command_id,f.resolution_command_id)
+    WHERE f.app_user_id=actor AND w.workspace_kind='organization'
+  ) THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='linked command requires joint handling'; END IF;
+
+  RETURN QUERY SELECT * FROM pg_temp.apply_joint_0235(actor,cycle);
+END
+$$;
+
 UPDATE app_data.contacts SET current_revision=3 WHERE contact_id='0227-report-1-0-1';
 INSERT INTO app_data.contact_revision_conflicts(app_user_id,command_id,contact_id,workspace_id,
   project_id,base_revision,current_revision,conflicting_fields,base_snapshot,current_snapshot,
@@ -72,6 +81,7 @@ FROM app_data.contacts c CROSS JOIN (VALUES ('pending'),('resolved')) states(s)
 WHERE c.contact_id='0227-report-1-0-1';
 
 \ir conflict_receipt_scope_0238.sql
+\ir joint_receipt_key_0239.sql
 DO $proof$
 DECLARE
   a record; changed record; saved jsonb; after_call jsonb; cmd text;
