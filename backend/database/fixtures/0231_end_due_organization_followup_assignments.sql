@@ -14,61 +14,66 @@ BEGIN
 END
 $request$;
 
-DO $expiry$
-DECLARE
-  a record;
-  effective_at timestamptz := transaction_timestamp();
-  open_ids uuid[];
-  ended_ids uuid[];
-  old_ended jsonb;
-  other_open jsonb;
-  result_count integer;
+CREATE FUNCTION pg_temp.end_assignments_0231(actor uuid,cycle uuid) RETURNS bigint
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE affected bigint;
+BEGIN
+  PERFORM app_private.lock_due_account_cycle_v1(actor,cycle);
+  UPDATE app_data.promotion_target_assignments x
+  SET ended_at=transaction_timestamp(),end_reason='account_expired'
+  FROM app_data.promotion_targets t JOIN app_data.workspaces w USING(workspace_id)
+  WHERE t.promotion_target_id=x.promotion_target_id AND w.workspace_kind='organization'
+    AND x.app_user_id=actor AND x.ended_at IS NULL;
+  GET DIAGNOSTICS affected=ROW_COUNT;
+  RETURN affected;
+END
+$$;
+
+DO $early$
+DECLARE a record; saved jsonb := pg_temp.fixture_database_state();
 BEGIN
   SELECT * INTO STRICT a FROM actor_0221;
-  SET CONSTRAINTS ALL DEFERRED;
+  BEGIN
+    PERFORM pg_temp.end_assignments_0231(a.app_user_id,a.cycle);
+    RAISE EXCEPTION '0231 accepted early expiry';
+  EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'account expiry not due' THEN RAISE; END IF; END;
+  BEGIN
+    PERFORM pg_temp.end_assignments_0231(a.app_user_id,gen_random_uuid());
+    RAISE EXCEPTION '0231 accepted stale cycle';
+  EXCEPTION WHEN SQLSTATE '22023' THEN IF SQLERRM<>'account expiry cycle conflict' THEN RAISE; END IF; END;
+  IF saved IS DISTINCT FROM pg_temp.fixture_database_state() THEN RAISE EXCEPTION '0231 early changes'; END IF;
+END
+$early$;
+
   SET LOCAL session_replication_role=replica;
   UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
-    WHERE app_user_id=a.app_user_id;
+    WHERE app_user_id=(SELECT app_user_id FROM actor_0221);
   UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
-    WHERE request_id=a.cycle;
+    WHERE request_id=(SELECT cycle FROM actor_0221);
   SET LOCAL session_replication_role=origin;
-  SELECT array_agg(x.assignment_id ORDER BY x.assignment_id) INTO open_ids
-  FROM app_data.promotion_target_assignments x JOIN app_data.promotion_targets t USING(promotion_target_id)
-  JOIN app_data.workspaces w USING(workspace_id)
-  WHERE x.app_user_id=a.app_user_id AND x.ended_at IS NULL AND w.workspace_kind='organization';
-  SELECT jsonb_agg(to_jsonb(x) ORDER BY x.assignment_id) INTO old_ended
-  FROM app_data.promotion_target_assignments x WHERE x.app_user_id=a.app_user_id AND x.ended_at IS NOT NULL;
-  SELECT array_agg(x.assignment_id ORDER BY x.assignment_id) INTO ended_ids
-  FROM app_data.promotion_target_assignments x WHERE x.app_user_id=a.app_user_id AND x.ended_at IS NOT NULL;
-  SELECT jsonb_agg(to_jsonb(x) ORDER BY x.assignment_id) INTO other_open
-  FROM app_data.promotion_target_assignments x WHERE x.app_user_id<>a.app_user_id AND x.ended_at IS NULL;
-  IF cardinality(open_ids) IS DISTINCT FROM 1 THEN RAISE EXCEPTION '0231 expected one open due organization assignment'; END IF;
 
-  -- A later failure must roll back the assignment update completely.
+-- Compute the expected result independently from the known synthetic targets.
+CREATE TEMP TABLE expected_0231 AS TABLE app_data.promotion_target_assignments;
+UPDATE expected_0231 SET ended_at=transaction_timestamp(),end_reason='account_expired'
+WHERE promotion_target_id=(SELECT t1 FROM followup_0230_targets);
+
+DO $expiry$
+DECLARE a record; saved jsonb := pg_temp.fixture_database_state(); changed jsonb;
+BEGIN
+  SELECT * INTO STRICT a FROM actor_0221;
   BEGIN
-    UPDATE app_data.promotion_target_assignments SET ended_at=effective_at,end_reason='account_expired'
-      WHERE assignment_id=ANY(open_ids) AND ended_at IS NULL;
+    IF pg_temp.end_assignments_0231(a.app_user_id,a.cycle)<>1 THEN RAISE EXCEPTION '0231 wrong scope'; END IF;
     RAISE EXCEPTION USING ERRCODE='P0231',MESSAGE='synthetic failure after assignment end';
   EXCEPTION WHEN SQLSTATE 'P0231' THEN NULL; END;
-  IF EXISTS (SELECT FROM app_data.promotion_target_assignments WHERE assignment_id=ANY(open_ids) AND ended_at IS NOT NULL)
-  THEN RAISE EXCEPTION '0231 failed assignment end did not roll back'; END IF;
-
-  UPDATE app_data.promotion_target_assignments SET ended_at=effective_at,end_reason='account_expired'
-    WHERE assignment_id=ANY(open_ids) AND ended_at IS NULL;
-  GET DIAGNOSTICS result_count=ROW_COUNT;
-  IF result_count<>cardinality(open_ids) THEN RAISE EXCEPTION '0231 due assignment count differs'; END IF;
-  -- Replaying the same scoped update is a no-op; already-ended records and
-  -- other members' open assignments remain byte-for-byte unchanged.
-  UPDATE app_data.promotion_target_assignments SET ended_at=effective_at,end_reason='account_expired'
-    WHERE assignment_id=ANY(open_ids) AND ended_at IS NULL;
-  GET DIAGNOSTICS result_count=ROW_COUNT;
-  IF result_count<>0
-    OR (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.assignment_id) FROM app_data.promotion_target_assignments x
-        WHERE x.assignment_id=ANY(ended_ids)) IS DISTINCT FROM old_ended
-    OR (SELECT jsonb_agg(to_jsonb(x) ORDER BY x.assignment_id) FROM app_data.promotion_target_assignments x
-        WHERE x.app_user_id<>a.app_user_id AND x.ended_at IS NULL) IS DISTINCT FROM other_open
-  THEN RAISE EXCEPTION '0231 replay/history/other-member scope changed'; END IF;
+  IF saved IS DISTINCT FROM pg_temp.fixture_database_state() THEN RAISE EXCEPTION '0231 partial changes'; END IF;
+  IF pg_temp.end_assignments_0231(a.app_user_id,a.cycle)<>1 THEN RAISE EXCEPTION '0231 missing assignment'; END IF;
+  changed := pg_temp.fixture_database_state();
+  IF EXISTS (TABLE expected_0231 EXCEPT ALL TABLE app_data.promotion_target_assignments)
+    OR EXISTS (TABLE app_data.promotion_target_assignments EXCEPT ALL TABLE expected_0231)
+    OR saved-'app_data.promotion_target_assignments' IS DISTINCT FROM changed-'app_data.promotion_target_assignments'
+  THEN RAISE EXCEPTION '0231 unexpected history or assignment changes'; END IF;
+  IF pg_temp.end_assignments_0231(a.app_user_id,a.cycle)<>0 OR changed IS DISTINCT FROM pg_temp.fixture_database_state()
+  THEN RAISE EXCEPTION '0231 replay changed rows'; END IF;
 END
 $expiry$;
-
 ROLLBACK;
