@@ -27,5 +27,6 @@ BEGIN
   THEN RAISE EXCEPTION 'mixed active and deleted authors changed report or expiry replay'; END IF;
 END
 $mixed$;
+\ir report_second_author_expiry_0258.sql
 \ir organization_author_purge_0233.sql
 \ir restore_author_schema_0232.sql
