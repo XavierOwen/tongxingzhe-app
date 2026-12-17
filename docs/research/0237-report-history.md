@@ -11,3 +11,9 @@
 ```bash
 psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f backend/database/fixtures/0237_report_history_rehearsal.sql
 ```
+
+## 恢复后重放原发布
+
+[0255 回滚 helper](../../backend/database/fixtures/shared/report_recovery_replay_0255.sql)在五类真实基线发布后，先申请账号删除。在恢复期限内，pending 账号重放原请求应被当前授权拒绝，数据库行保持不变。通过 0133 的真实恢复入口恢复账号后，五类原请求应返回原凭据。完整发布行包含冻结报告和结果文档，均与发布时逐字段相同。全库状态对比确认重放没有新增或修改行。
+
+随后 0237 使用独立删除周期继续原成员期满断言。恢复只使账号重新具备原有授权，期满后旧请求仍被拒绝。此演练仅覆盖事务内合成数据，不涉及并发或生产恢复。

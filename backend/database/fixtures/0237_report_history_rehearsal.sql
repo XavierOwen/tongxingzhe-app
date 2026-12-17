@@ -68,6 +68,9 @@ BEGIN
 END
 $publish$;
 
+\ir shared/report_recovery_replay_0255.sql
+
+-- Start a separate cycle after restoration for the original expiry proof.
 SELECT app_private.request_account_deletion_v1((context->>'actor')::uuid,cycle) FROM proof;
 -- Backdate only this synthetic cycle and its membership periods.
 SET LOCAL session_replication_role=replica;
