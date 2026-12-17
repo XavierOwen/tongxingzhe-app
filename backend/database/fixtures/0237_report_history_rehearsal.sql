@@ -8,7 +8,7 @@ SET LOCAL TIME ZONE 'UTC';
 
 CREATE TEMP TABLE proof AS
 SELECT pg_temp.fixture_0164_seed('0237-' || gen_random_uuid()) AS context,
-  gen_random_uuid() AS release_id, gen_random_uuid() AS cycle;
+  gen_random_uuid() AS cycle;
 CREATE TEMP TABLE control AS
 SELECT * FROM app_data.bootstrap_personal_context('https://synthetic-0237.example.test',gen_random_uuid()::text);
 INSERT INTO app_data.organization_memberships
@@ -20,9 +20,52 @@ SELECT gen_random_uuid(),m.organization_membership_id,transaction_timestamp()
 FROM app_data.organization_memberships m CROSS JOIN control CROSS JOIN proof
 WHERE m.app_user_id=control.app_user_id AND m.organization_workspace_id=(context->>'workspace')::uuid;
 
-SELECT app_private.release_management_channel_week_v2(release_id,(context->>'actor')::uuid,(context->>'project')::uuid) FROM proof;
-CREATE TEMP TABLE original_release AS
-SELECT to_jsonb(r) AS document FROM app_private.management_channel_week_v2_releases r JOIN proof p ON r.release_request_id=p.release_id;
+-- Nonempty original-region input from the same released canonical tree.
+-- Both completed periods have a resolved source and an unchanged feed record.
+CREATE TEMP TABLE sources_0237 AS
+SELECT '0237-'||period.key||'-'||(p.context->>'project') AS contact_id,
+  (p.context->>'actor')::uuid AS actor,q.project_id,q.questionnaire_version_id,
+  (p.context->>'workspace')::uuid AS workspace_id,t.tree_version,
+  (period.bounds->>'start_utc')::timestamptz AS occurred_at
+FROM proof p JOIN app_data.questionnaire_versions q ON q.project_id=(p.context->>'project')::uuid
+CROSS JOIN app_data.canonical_region_tree_releases t
+CROSS JOIN LATERAL jsonb_each(app_private.resolve_management_report_periods_v1(p.context->>'zone',clock_timestamp()))
+  AS period(key,bounds)
+WHERE t.is_current AND period.key IN ('previous_period','current_period');
+INSERT INTO app_data.contacts(contact_id,app_user_id,workspace_id,project_id,questionnaire_version_id,
+  occurred_at_utc,occurred_time_zone,first_submitted_at_utc,channel,location_kind,place_name,
+  smallest_region_id,region_tree_version,reach_count,interest_level)
+SELECT contact_id,actor,workspace_id,project_id,questionnaire_version_id,occurred_at,
+  'UTC',occurred_at,'face_to_face','resolved','0237 venue',tree_version||'-venue',tree_version,1,2
+FROM sources_0237;
+INSERT INTO app_data.contact_revisions(contact_id,revision_number,revision_kind,revised_by_app_user_id,snapshot)
+SELECT contact_id,1,'submitted',actor,jsonb_build_object('contactId',contact_id,
+  'location',jsonb_build_object('kind','resolved','placeName','0237 venue',
+    'smallestRegionId',tree_version||'-venue','regionTreeVersion',tree_version))
+FROM sources_0237;
+INSERT INTO app_data.change_feed(app_user_id,workspace_id,project_id,aggregate_id,revision_number,change_type)
+SELECT actor,workspace_id,project_id,contact_id,1,'contact.submitted' FROM sources_0237;
+
+CREATE TEMP TABLE families_0237 AS
+SELECT family,gen_random_uuid() AS release_id
+FROM (VALUES ('channel'),('interest'),('current_city'),('original_region'),('consent')) families(family);
+CREATE TEMP TABLE original_release(family text PRIMARY KEY,document jsonb,receipt jsonb);
+DO $publish$
+DECLARE p record; f record; released jsonb; stored jsonb;
+BEGIN
+  SELECT * INTO STRICT p FROM proof;
+  FOR f IN TABLE families_0237 LOOP
+    EXECUTE format('SELECT app_private.%I($1,$2,$3)','release_management_'||f.family||'_week_v2')
+      INTO STRICT released USING f.release_id,(p.context->>'actor')::uuid,(p.context->>'project')::uuid;
+    IF released->>'result_status' IS DISTINCT FROM 'approved_baseline' THEN
+      RAISE EXCEPTION '0237 % expected approved baseline, got %',f.family,released;
+    END IF;
+    EXECUTE format('SELECT to_jsonb(r) FROM app_private.%I r WHERE release_request_id=$1',
+      'management_'||f.family||'_week_v2_releases') INTO STRICT stored USING f.release_id;
+    INSERT INTO original_release VALUES(f.family,stored,released);
+  END LOOP;
+END
+$publish$;
 
 SELECT app_private.request_account_deletion_v1((context->>'actor')::uuid,cycle) FROM proof;
 -- Backdate only this synthetic cycle and its membership periods.
@@ -48,43 +91,49 @@ SELECT app_private.end_due_account_memberships_v1((context->>'actor')::uuid,cycl
 SET CONSTRAINTS ALL IMMEDIATE;
 
 DO $proof$
-DECLARE p record; actor uuid; project uuid;
+DECLARE p record; f record; actor uuid; project uuid; actual jsonb; n bigint; request_id uuid;
 BEGIN
   SELECT * INTO STRICT p FROM proof;
   actor := (p.context->>'actor')::uuid;
   project := (p.context->>'project')::uuid;
-  IF (SELECT count(*) FROM original_release)<>1 OR NOT EXISTS (
-    SELECT FROM app_private.management_channel_week_v2_releases r
-    JOIN app_data.organization_memberships m ON m.organization_membership_id=r.organization_membership_id
-    JOIN app_data.project_memberships pm ON pm.project_membership_id=r.project_membership_id
-      AND pm.organization_membership_id=m.organization_membership_id
-    JOIN app_data.management_report_capability_grants g ON g.capability_grant_id=r.capability_grant_id
-      AND g.project_membership_id=pm.project_membership_id
-    WHERE r.release_request_id=p.release_id AND r.requested_by_app_user_id=actor AND m.app_user_id=actor
-      AND r.result_status='approved_baseline' AND r.snapshot_id IS NOT NULL
-      AND pm.project_id=r.project_id AND m.organization_workspace_id=r.organization_workspace_id
-      AND g.capability_id='release_management_reports' AND m.inactive_from_utc=transaction_timestamp()
-      AND pm.inactive_from_utc=transaction_timestamp() AND g.inactive_from_utc=transaction_timestamp()
-      AND to_jsonb(r)=(SELECT document FROM original_release)
-  ) THEN RAISE EXCEPTION 'original release or indirect account path changed'; END IF;
-  BEGIN
-    PERFORM app_private.release_management_channel_week_v2(gen_random_uuid(),actor,project);
-    RAISE EXCEPTION 'new release authorized after expiry';
-  EXCEPTION WHEN insufficient_privilege THEN
-    IF SQLERRM<>'management report authorization forbidden' THEN RAISE; END IF;
-  END;
-  BEGIN
-    UPDATE app_private.management_channel_week_v2_releases SET requested_by_app_user_id=(SELECT app_user_id FROM control)
-    WHERE release_request_id=p.release_id;
-    RAISE EXCEPTION 'original release rewritten';
-  EXCEPTION WHEN SQLSTATE '55000' THEN
-    IF SQLERRM<>'management report release history is immutable' THEN RAISE; END IF;
-  END;
-  IF (SELECT count(*) FROM app_private.management_channel_week_v2_releases WHERE project_id=project)<>1
-    OR NOT EXISTS (SELECT FROM app_private.management_channel_week_v2_releases r
-      WHERE release_request_id=p.release_id AND to_jsonb(r)=(SELECT document FROM original_release))
-  THEN RAISE EXCEPTION 'release history changed'; END IF;
+  IF (SELECT count(*) FROM original_release)<>5 OR (SELECT count(*) FROM sources_0237)<>2
+  THEN RAISE EXCEPTION '0237 missing report controls'; END IF;
+  FOR f IN SELECT * FROM families_0237 JOIN original_release USING(family) LOOP
+    EXECUTE format('SELECT to_jsonb(r) FROM app_private.%I r
+      JOIN app_data.organization_memberships m USING(organization_membership_id)
+      JOIN app_data.project_memberships pm ON pm.project_membership_id=r.project_membership_id
+        AND pm.organization_membership_id=m.organization_membership_id
+      JOIN app_data.management_report_capability_grants g ON g.capability_grant_id=r.capability_grant_id
+        AND g.project_membership_id=pm.project_membership_id
+      WHERE r.release_request_id=$1 AND r.requested_by_app_user_id=$2 AND m.app_user_id=$2
+        AND r.result_status=''approved_baseline'' AND r.snapshot_id IS NOT NULL
+        AND r.result_document=$3 AND r.protected_report IS NOT NULL
+        AND pm.project_id=r.project_id AND m.organization_workspace_id=r.organization_workspace_id
+        AND g.capability_id=''release_management_reports'' AND m.inactive_from_utc=transaction_timestamp()
+        AND pm.inactive_from_utc=transaction_timestamp() AND g.inactive_from_utc=transaction_timestamp()',
+      'management_'||f.family||'_week_v2_releases') INTO STRICT actual USING f.release_id,actor,f.receipt;
+
+    FOREACH request_id IN ARRAY ARRAY[f.release_id,gen_random_uuid()] LOOP
+      BEGIN
+        EXECUTE format('SELECT app_private.%I($1,$2,$3)','release_management_'||f.family||'_week_v2')
+          USING request_id,actor,project;
+        RAISE EXCEPTION '0237 % authorized a release request after expiry',f.family;
+      EXCEPTION WHEN insufficient_privilege THEN
+        IF SQLERRM<>'management report authorization forbidden' THEN RAISE; END IF;
+      END;
+    END LOOP;
+
+    BEGIN
+      EXECUTE format('UPDATE app_private.%I SET requested_by_app_user_id=$1 WHERE release_request_id=$2',
+        'management_'||f.family||'_week_v2_releases') USING (SELECT app_user_id FROM control),f.release_id;
+      RAISE EXCEPTION '0237 % allowed a release actor change',f.family;
+    EXCEPTION WHEN SQLSTATE '55000' THEN
+      IF SQLERRM<>'management report release history is immutable' THEN RAISE; END IF;
+    END;
+    EXECUTE format('SELECT count(*) FROM app_private.%I WHERE project_id=$1',
+      'management_'||f.family||'_week_v2_releases') INTO n USING project;
+    IF n<>1 OR actual IS DISTINCT FROM f.document THEN RAISE EXCEPTION '0237 % release history changed',f.family; END IF;
+  END LOOP;
 END
 $proof$;
-SELECT '0237 original release unchanged; account path retained; new release denied' AS result;
 ROLLBACK;
