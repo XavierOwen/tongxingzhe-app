@@ -323,3 +323,38 @@ second="$(grep -F "$cycle|" "$temporary_directory/waiter.out" | head -1)"
 [[ "$first" == "$second" && "$(awk -F'|' '{print NF}' <<<"$first")" -eq 3 ]] \
   || { echo '0227 combined replay mismatch' >&2; exit 1; }
 echo '0227 combined expiry lock order, scope retry and exact replay passed.'
+
+echo '0259 combined expiry and organization purge share the request locks in both orders'
+new_case combined-before-purge
+prepare_org_purge
+invitation="$(run_psql -At -c "SELECT invitation_id FROM app_private.organization_directed_account_invitation_request_claims
+  WHERE target_app_user_id='$actor' AND organization_workspace_id='$organization';")"
+combined="SELECT * FROM app_private.expire_due_account_workspace_and_memberships_v1('$actor','$cycle');"
+run_race combined-before-purge "$combined" "$purge_sql" success '' "organization-directed-account-invitation-request:$invitation"
+assert_true combined-before-purge-keeps-both-completions "SELECT
+  NOT EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id IN ('$personal_workspace','$organization'))
+  AND EXISTS (SELECT FROM app_private.account_membership_end_completions_v1 WHERE deletion_request_id='$cycle')
+  AND EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle')
+  AND EXISTS (SELECT FROM app_private.organization_purge_request_tombstones
+    WHERE claim_family='organization-deletion-request' AND request_uuid='$organization_cycle');"
+
+new_case purge-before-combined
+prepare_org_purge
+invitation="$(run_psql -At -c "SELECT invitation_id FROM app_private.organization_directed_account_invitation_request_claims
+  WHERE target_app_user_id='$actor' AND organization_workspace_id='$organization';")"
+combined="SELECT * FROM app_private.expire_due_account_workspace_and_memberships_v1('$actor','$cycle');"
+run_race purge-before-combined "$purge_sql" "$combined" 40001 'account expiry scope changed' "organization-directed-account-invitation-request:$invitation"
+assert_true purge-before-combined-keeps-personal "SELECT
+  NOT EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id='$organization')
+  AND EXISTS (SELECT FROM app_data.contacts WHERE contact_id='$source_main')
+  AND NOT EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle');"
+first="$(run_psql --tuples-only --no-align --field-separator='|' --command="$combined")"
+after_retry="$(database_state)"
+second="$(run_psql --tuples-only --no-align --field-separator='|' --command="$combined")"
+[[ -n "$first" && "$first" == "$second" && "$after_retry" == "$(database_state)" ]] \
+  || { echo '0259 recomputed scope replay differs' >&2; exit 1; }
+assert_true purge-before-combined-completes-on-fresh-scope "SELECT
+  NOT EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id='$personal_workspace')
+  AND EXISTS (SELECT FROM app_private.account_membership_end_completions_v1 WHERE deletion_request_id='$cycle')
+  AND EXISTS (SELECT FROM app_private.personal_workspace_purge_completions_v1 WHERE deletion_request_id='$cycle');"
+echo '0259 overlapping organization purge and account expiry passed in both lock orders.'

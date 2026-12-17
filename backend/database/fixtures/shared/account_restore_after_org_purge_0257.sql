@@ -41,6 +41,11 @@ BEGIN
       WHERE app_user_id=a.app_user_id AND workspace_id=personal.workspace_id
         AND project_id=personal.project_id AND is_current)
   THEN RAISE EXCEPTION '0257 original personal context unavailable after recovery'; END IF;
+  IF saved-'app_data.user_current_projects'
+      IS DISTINCT FROM pg_temp.fixture_database_state()-'app_data.user_current_projects'
+    OR NOT EXISTS (SELECT FROM app_data.user_current_projects
+      WHERE app_user_id=a.app_user_id AND project_id=personal.project_id)
+  THEN RAISE EXCEPTION '0257 default-project selection changed unrelated facts'; END IF;
 
   PERFORM app_private.request_account_deletion_v1(a.app_user_id,next_cycle);
   saved:=pg_temp.fixture_database_state();
