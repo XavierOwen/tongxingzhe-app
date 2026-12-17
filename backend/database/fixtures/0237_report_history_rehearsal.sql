@@ -7,6 +7,20 @@ SET LOCAL TIME ZONE 'UTC';
 \ir 0164_management_report_frozen_periods.sql
 \unset fixture_0164_definitions_only
 
+\if :{?check_0226_publisher_history}
+CREATE TEMP TABLE proof AS TABLE public.fixture_0226_publisher_proof;
+CREATE TEMP TABLE control AS TABLE public.fixture_0226_publisher_control;
+CREATE TEMP TABLE sources_0237 AS TABLE public.fixture_0226_publisher_sources;
+CREATE TEMP TABLE families_0237 AS TABLE public.fixture_0226_publisher_families;
+CREATE TEMP TABLE original_release AS TABLE public.fixture_0226_publisher_original;
+DO $upgrade$
+BEGIN
+  IF (SELECT max(version) FROM app_migrations.schema_migrations)<>'0227_coordinate_account_expiry'
+  THEN RAISE EXCEPTION '0264 requires an upgraded 0227 database'; END IF;
+END
+$upgrade$;
+\else
+
 CREATE TEMP TABLE proof AS
 SELECT pg_temp.fixture_0164_seed('0237-' || gen_random_uuid()) AS context,
   gen_random_uuid() AS cycle;
@@ -67,6 +81,23 @@ BEGIN
   END LOOP;
 END
 $publish$;
+
+\if :{?seed_0226_publisher_history}
+DO $prior$
+BEGIN
+  IF (SELECT max(version) FROM app_migrations.schema_migrations)<>'0226_end_due_account_memberships'
+  THEN RAISE EXCEPTION '0264 requires a populated 0226 database'; END IF;
+END
+$prior$;
+CREATE TABLE public.fixture_0226_publisher_proof AS TABLE proof;
+CREATE TABLE public.fixture_0226_publisher_control AS TABLE control;
+CREATE TABLE public.fixture_0226_publisher_sources AS TABLE sources_0237;
+CREATE TABLE public.fixture_0226_publisher_families AS TABLE families_0237;
+CREATE TABLE public.fixture_0226_publisher_original AS TABLE original_release;
+COMMIT;
+\quit
+\endif
+\endif
 
 \ir shared/report_recovery_replay_0255.sql
 
@@ -145,4 +176,6 @@ BEGIN
   END LOOP;
 END
 $proof$;
+\ir shared/report_successor_release_0264.sql
+\ir shared/report_history_organization_purge_0265.sql
 ROLLBACK;
