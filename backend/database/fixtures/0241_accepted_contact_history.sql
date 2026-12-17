@@ -9,9 +9,9 @@ CREATE TEMP TABLE authors_0241 AS
 SELECT tag,ctx.* FROM (VALUES ('due'),('control')) labels(tag)
 CROSS JOIN LATERAL app_data.bootstrap_personal_context('https://synthetic-0241.example',tag) ctx;
 CREATE TEMP TABLE organizations_0241 AS
-SELECT tag,org.organization_workspace_id AS workspace_id, a.app_user_id AS owner_id
+SELECT tag,org.organization_workspace_id AS workspace_id, (SELECT app_user_id FROM authors_0241 WHERE tag='control') AS owner_id
 FROM authors_0241 a CROSS JOIN LATERAL app_private.create_organization_v1(
-  app_user_id,gen_random_uuid(),'0241 '||tag) org;
+  (SELECT app_user_id FROM authors_0241 WHERE tag='control'),gen_random_uuid(),'0241 '||tag) org;
 CREATE TEMP TABLE history_0241 AS
 SELECT a.tag,a.app_user_id,a.workspace_id,a.project_id,a.questionnaire_version_id,
   '0241-'||a.tag AS contact_id,jsonb_build_object(
@@ -95,6 +95,7 @@ $scope$;
 -- the kept control. No application writes enter either imported project.
 CREATE TEMP VIEW report_fixture_0227 AS
 SELECT workspace_id,owner_id AS second_author_id FROM organizations_0241 WHERE tag='due';
+\ir shared/accepted_contact_author_key_0242.sql
 SET CONSTRAINTS ALL DEFERRED;
 \ir shared/seed_organization_expiry_0233.sql
 DO $purge$
