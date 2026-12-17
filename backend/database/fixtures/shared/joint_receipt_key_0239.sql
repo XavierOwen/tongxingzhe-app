@@ -19,7 +19,7 @@ ALTER TABLE app_data.processed_commands
   ADD COLUMN organization_id uuid,
   ADD UNIQUE (app_user_id,command_id),
   ADD UNIQUE (organization_id,deleted_author_key,command_id),
-  ADD CHECK ((app_user_id IS NOT NULL AND deleted_author_key IS NULL AND organization_id IS NULL)
+  ADD CONSTRAINT receipt_shape_0239 CHECK ((app_user_id IS NOT NULL AND deleted_author_key IS NULL AND organization_id IS NULL)
     OR (app_user_id IS NULL AND deleted_author_key IS NOT NULL AND organization_id IS NOT NULL
       AND result_code='conflict' AND command_type='contact.revise.v1' AND server_cursor IS NULL
       AND failure_code IS NOT DISTINCT FROM 'contact_revision_conflict'));
@@ -53,7 +53,7 @@ CROSS JOIN LATERAL (VALUES (a.app_user_id,'0227-report-1-0-1'),(r.second_author_
 CROSS JOIN (VALUES ('0235-pending'),('0235-resolved')) y(cmd);
 CREATE TEMP TABLE original_receipts_0239 AS SELECT * FROM app_data.processed_commands WHERE device_id='0239';
 
-CREATE FUNCTION pg_temp.joint_receipts_0239(actor uuid,cycle uuid) RETURNS bigint
+CREATE FUNCTION pg_temp.joint_receipts_0239(actor uuid,cycle uuid,verified_resolutions uuid[] DEFAULT '{}'::uuid[]) RETURNS bigint
 LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE n bigint; selected uuid[];
 BEGIN
@@ -62,7 +62,7 @@ BEGIN
     SELECT FROM app_data.contact_revision_conflicts f
     JOIN app_data.workspaces w USING(workspace_id)
     JOIN app_data.processed_commands p ON p.app_user_id=f.app_user_id
-      AND p.command_id IN (f.command_id,f.resolution_command_id)
+      AND (p.command_id=f.command_id OR (p.command_id=f.resolution_command_id AND (f.conflict_id=ANY(verified_resolutions)) IS NOT TRUE))
     WHERE w.workspace_kind='organization' AND f.app_user_id=actor AND (
       p.command_id IS DISTINCT FROM f.command_id OR p.command_id=f.resolution_command_id
       OR p.aggregate_id<>f.contact_id OR p.result_code<>'conflict'
@@ -87,6 +87,7 @@ BEGIN
 END
 $$;
 
+\ir resolved_history_0240.sql
 DO $verify$
 DECLARE a record; saved jsonb; after_call jsonb;
 BEGIN
