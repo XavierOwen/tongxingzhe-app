@@ -96,4 +96,5 @@ BEGIN
   IF original IS DISTINCT FROM pg_temp.fixture_database_state() THEN RAISE EXCEPTION '0246 replay changed records'; END IF;
 END
 $rows$;
+\ir shared/retire_after_organization_history_0247.sql
 ROLLBACK;
