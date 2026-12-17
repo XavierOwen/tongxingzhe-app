@@ -4,6 +4,7 @@ BEGIN;
 
 \if :{?check_0226_scope}
 CREATE TEMP TABLE actor_0221 AS SELECT * FROM public.fixture_0226_scope;
+CREATE TEMP TABLE draft_attempt_scope_0267 AS TABLE public.fixture_0226_coordinated_draft_attempt;
 DO $upgrade$
 BEGIN
   IF (SELECT max(version) FROM app_migrations.schema_migrations)<>'0227_coordinate_account_expiry'
@@ -19,6 +20,7 @@ $upgrade$;
 \endif
 \ir shared/seed_0222_contact_history.sql
 \ir shared/seed_0224_targets.sql
+\ir shared/seed_draft_attempt_dependency_0267.sql
 -- In a single fixture transaction 0226 requires these open intervals to
 -- start strictly before the effective membership end.
 SET LOCAL session_replication_role=replica;
@@ -36,6 +38,7 @@ BEGIN
 END
 $old$;
 CREATE TABLE public.fixture_0226_scope AS SELECT a.*,pg_temp.fixture_database_state() AS saved FROM actor_0221 a;
+CREATE TABLE public.fixture_0226_coordinated_draft_attempt AS TABLE draft_attempt_scope_0267;
 COMMIT;
 \quit
 \endif
@@ -233,6 +236,7 @@ BEGIN
 END
 $success$;
 SET CONSTRAINTS ALL IMMEDIATE;
+\ir shared/coordinated_draft_attempt_expiry_0269.sql
 -- The standalone 0226 upgrade still exercises only the original migration.
 \if :{?check_0226_scope}
 \else

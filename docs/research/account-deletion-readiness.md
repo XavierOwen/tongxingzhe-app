@@ -194,3 +194,5 @@ PostgreSQL 16 新库和带上述导入历史的 0226→0227 升级库均已验�
 [0266](../../backend/database/fixtures/0266_personal_attempt_only_expiry.sql)让一位账号只有未关联接触的尝试。另一位账号有一条接触，使用相同的业务键和命令号。0222 只清除到期账号的尝试、对应同步事件和回执。另一账号的接触、修订、同步事件和回执原样保留。
 
 [0267](../../backend/database/fixtures/shared/prove_draft_attempt_dependency_0267.sql)用实际草稿入口引用一次尝试。先请求 0222 会因草稿依赖拒绝，数据无变化。0220 清除草稿后，尝试及其回执仍完整。随后 0222 清除尝试，两步重放均返回原凭据。两个场景在 PostgreSQL 16 新库和先写入历史的 0221→0222 升级库通过。
+
+[0269](../../backend/database/fixtures/shared/coordinated_draft_attempt_expiry_0269.sql)把这段真实草稿和来源尝试一起交给 0227。调用前两条清除凭据都不存在。协调器按草稿、尝试、空间的次序完成清除，留下对应的三份凭据，重放无写入。PostgreSQL 16 新库与先写入草稿和尝试的 0226→0227 升级库均通过。
