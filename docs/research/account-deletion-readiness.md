@@ -166,3 +166,7 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -v check_0227_scope=1 -f "$fixture"
 0254 在合成试验中从 PostgreSQL 目录核对 `RESTRICT` 和 `NO ACTION` 的直接账号外键。用它检查真实期满后的几个样本。纯个人账号只剩一条外部身份映射。已结束的两个组织成员行仍引用原账号。个人清除后旧终态回执仍提供一条直接引用。五类新版周报的发布记录仍分别引用原申请人。见[外键计数夹具](../../backend/database/fixtures/shared/direct_account_fk_counts_0254.sql)。
 
 计数仅输出表、字段及行数，可帮助定位已声明的直接引用。间接成员链、正文中的标识、触发器行为和外部数据须另行核对。该诊断目前随合成夹具执行。
+
+## 草稿清除核对恢复过的旧周期
+
+0260 在已有 0220 夹具中先恢复原申请，再让新的删除周期到期。使用原 UUID 请求草稿清除时返回 `22023 account expiry cycle conflict`。当前周期、草稿、同步事件、回执和已有完成凭据均保持原样。接着用当前周期成功清除，重放返回原凭据。该断言在 PostgreSQL 16 的完整新库，以及先应用到 0219、写入历史草稿再应用 0220 的升级场景中均通过。见[草稿升级与期满夹具](../../backend/database/fixtures/0220_due_account_drafts.sql)。
