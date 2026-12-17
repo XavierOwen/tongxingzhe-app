@@ -17,6 +17,7 @@ INSERT INTO app_data.management_report_capability_grants (
 SELECT gen_random_uuid(),project_membership_id,'release_management_reports',clock_timestamp()
 FROM successor_project_membership_0264;
 
+CREATE TEMP TABLE successor_release_0264(family text PRIMARY KEY,request_id uuid NOT NULL);
 DO $successor$
 DECLARE
   p record;
@@ -65,6 +66,7 @@ BEGIN
       INTO STRICT replay USING successor_request,successor_id,project;
     IF replay IS DISTINCT FROM successor_receipt OR release_before_replay IS DISTINCT FROM pg_temp.fixture_database_state()
     THEN RAISE EXCEPTION '0264 % successor replay changed preserved state',f.family; END IF;
+    INSERT INTO successor_release_0264 VALUES(f.family,successor_request);
   END LOOP;
 END
 $successor$;

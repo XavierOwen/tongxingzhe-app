@@ -177,4 +177,5 @@ BEGIN
 END
 $proof$;
 \ir shared/report_successor_release_0264.sql
+\ir shared/report_history_organization_purge_0265.sql
 ROLLBACK;
