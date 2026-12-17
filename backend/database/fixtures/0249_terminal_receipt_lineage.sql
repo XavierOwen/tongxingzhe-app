@@ -4,6 +4,10 @@ BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 \ir shared/accepted_contact_seed_0241.sql
 
+-- Keep a different live personal project outside the synthetic organization import.
+CREATE TEMP TABLE context_0252 AS
+SELECT * FROM app_data.create_personal_project_context(
+  'https://synthetic-0241.example','due','0252 new synthetic project');
 \ir shared/terminal_receipt_seed_0249.sql
 
 CREATE TEMP VIEW report_fixture_0227 AS
@@ -52,4 +56,5 @@ BEGIN
   THEN RAISE EXCEPTION '0249 anchored purge or replay changed outside its scope'; END IF;
 END
 $purge$;
+\ir shared/legacy_terminal_receipt_reuse_0252.sql
 ROLLBACK;
