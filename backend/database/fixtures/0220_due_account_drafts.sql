@@ -58,6 +58,8 @@ COMMIT;
 \endif
 \endif
 
+CREATE TEMP TABLE previous_cycle_0260 AS SELECT app_user_id,cycle FROM actor_0220;
+
 DO $pending$
 DECLARE a record; doc jsonb; r record; writer text; before_state jsonb := pg_temp.state_0220();
 BEGIN
@@ -99,6 +101,37 @@ WHERE app_user_id=(SELECT app_user_id FROM actor_0220);
 UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
 WHERE request_id=(SELECT cycle FROM actor_0220);
 SET LOCAL session_replication_role=origin;
+
+-- The old cycle was restored, then the new cycle became due. The draft
+-- worker still has to match the exact deletion request before touching data.
+DO $old_cycle$
+DECLARE
+  a record; old_cycle uuid;
+  before_state jsonb:=pg_temp.state_0220();
+  before_current jsonb; before_receipts jsonb;
+BEGIN
+  SELECT * INTO STRICT a FROM actor_0220;
+  SELECT c.cycle INTO STRICT old_cycle FROM previous_cycle_0260 c WHERE c.app_user_id=a.app_user_id;
+  SELECT to_jsonb(c) INTO STRICT before_current FROM app_private.account_deletion_current c
+  WHERE c.app_user_id=a.app_user_id AND c.deletion_request_id=a.cycle
+    AND c.status='deletion_pending' AND c.purge_after_utc<=clock_timestamp();
+  SELECT jsonb_agg(to_jsonb(r) ORDER BY deletion_request_id) INTO before_receipts
+  FROM app_private.account_draft_purge_completions_v1 r;
+  IF old_cycle=a.cycle OR NOT EXISTS (
+    SELECT FROM app_private.account_deletion_restore_claims r
+    WHERE r.deletion_request_id=old_cycle AND r.actor_app_user_id=a.app_user_id)
+  THEN RAISE EXCEPTION '0260 missing restored cycle control'; END IF;
+  BEGIN
+    PERFORM app_private.purge_due_account_drafts_v1(a.app_user_id,old_cycle);
+    RAISE EXCEPTION '0260 old cycle applied to due draft cleanup';
+  EXCEPTION WHEN SQLSTATE '22023' THEN IF SQLERRM<>'account expiry cycle conflict' THEN RAISE; END IF; END;
+  IF before_state IS DISTINCT FROM pg_temp.state_0220()
+    OR before_current IS DISTINCT FROM (SELECT to_jsonb(c) FROM app_private.account_deletion_current c WHERE c.app_user_id=a.app_user_id)
+    OR before_receipts IS DISTINCT FROM (SELECT jsonb_agg(to_jsonb(r) ORDER BY deletion_request_id)
+      FROM app_private.account_draft_purge_completions_v1 r)
+  THEN RAISE EXCEPTION '0260 old expiry cycle changed draft history'; END IF;
+END
+$old_cycle$;
 
 CREATE FUNCTION pg_temp.fail_completion_0220() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION USING ERRCODE='P0220', MESSAGE='synthetic receipt fault'; END $$;

@@ -2,6 +2,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
+\ir shared/direct_account_fk_counts_0254.sql
 \set fixture_0164_definitions_only true
 \ir 0164_management_report_frozen_periods.sql
 \unset fixture_0164_definitions_only
@@ -67,6 +68,9 @@ BEGIN
 END
 $publish$;
 
+\ir shared/report_recovery_replay_0255.sql
+
+-- Start a separate cycle after restoration for the original expiry proof.
 SELECT app_private.request_account_deletion_v1((context->>'actor')::uuid,cycle) FROM proof;
 -- Backdate only this synthetic cycle and its membership periods.
 SET LOCAL session_replication_role=replica;
@@ -98,6 +102,11 @@ BEGIN
   project := (p.context->>'project')::uuid;
   IF (SELECT count(*) FROM original_release)<>5 OR (SELECT count(*) FROM sources_0237)<>2
   THEN RAISE EXCEPTION '0237 missing report controls'; END IF;
+  IF (SELECT count(*) FROM pg_temp.direct_account_fk_counts_0254(actor) scope
+    JOIN families_0237 family_row ON scope.table_name::text='management_'||family_row.family||'_week_v2_releases'
+    WHERE scope.schema_name='app_private' AND scope.column_name='requested_by_app_user_id'
+      AND scope.reference_count=1)<>5
+  THEN RAISE EXCEPTION '0254 published receipt references were not retained'; END IF;
   FOR f IN SELECT * FROM families_0237 JOIN original_release USING(family) LOOP
     EXECUTE format('SELECT to_jsonb(r) FROM app_private.%I r
       JOIN app_data.organization_memberships m USING(organization_membership_id)
