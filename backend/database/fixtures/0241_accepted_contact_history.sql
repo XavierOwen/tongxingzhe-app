@@ -130,6 +130,11 @@ BEGIN
         WHERE x.kind='unanswered' AND a.linked_contact_id IS NULL)<>2
     OR (SELECT count(*) FROM history_graph_0241 WHERE lifecycle_status='voided' AND current_revision=3)<>6
     OR (SELECT count(*) FROM kept_0241)<>3
+    OR (SELECT count(*) FROM app_data.contact_revisions WHERE contact_id IN (SELECT contact_id FROM history_0241))<>6
+    OR (SELECT count(*) FROM app_data.contact_audit_events WHERE contact_id IN (SELECT contact_id FROM history_0241))<>6
+    OR (SELECT count(*) FROM app_data.change_feed WHERE aggregate_id IN (SELECT contact_id FROM history_0241))<>6
+    OR (SELECT count(*) FROM app_data.processed_commands p JOIN history_0241 h
+        ON p.app_user_id=h.app_user_id AND p.aggregate_id=h.contact_id WHERE p.result_code='accepted')<>6
     OR EXISTS (TABLE feed_before_import_0241 EXCEPT ALL
         SELECT cursor_token,change_payload FROM app_data.change_feed)
   THEN RAISE EXCEPTION '0241 missing authentic graph or payload changed in import'; END IF;

@@ -149,6 +149,7 @@ BEGIN
   IF EXISTS (TABLE old_chain_0242 EXCEPT ALL TABLE chain_0242)
     OR (SELECT count(*) FROM chain_0242)<>3
     OR (SELECT count(*) FROM outbox_0248)<>3
+    OR (SELECT count(*) FROM app_data.warehouse_outbox WHERE contact_id='0241-due')<>3
     OR EXISTS (TABLE outbox_0248 EXCEPT ALL TABLE app_data.warehouse_outbox)
     OR NOT EXISTS (
       SELECT FROM app_data.contacts c
