@@ -3,6 +3,7 @@
 \ir shared/database_state.sql
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
+\ir shared/direct_account_fk_counts_0254.sql
 \set subject_0221 'fixture-0246-personal'
 \ir shared/seed_0221_pending_contacts.sql
 \set subject_0226 'fixture-0246-membership'
@@ -39,6 +40,13 @@ DECLARE
 BEGIN
   SELECT * INTO STRICT personal FROM retired_0246;
   SELECT * INTO STRICT member FROM actor_0226;
+  IF (SELECT jsonb_object_agg(table_name,reference_count)
+    FROM pg_temp.direct_account_fk_counts_0254(personal.app_user_id))
+      IS DISTINCT FROM '{"external_identities": 1}'::jsonb
+    OR NOT EXISTS (SELECT FROM pg_temp.direct_account_fk_counts_0254(member.app_user_id)
+      WHERE schema_name='app_data' AND table_name='organization_memberships'
+        AND column_name='app_user_id' AND reference_count=2)
+  THEN RAISE EXCEPTION '0254 retirement prerequisite differs from direct constraints'; END IF;
   original:=pg_temp.fixture_database_state();
   IF (SELECT count(*) FROM receipt_0246)<>2 OR (SELECT count(*) FROM lifecycle_audit_0246)<>3
     OR EXISTS (SELECT FROM app_data.workspaces WHERE personal_owner_app_user_id IN (personal.app_user_id,member.app_user_id))
@@ -72,6 +80,8 @@ BEGIN
   -- Simulate the bridge having no remaining mapping. The actual provider is
   -- outside this database, so this operation does not certify account erasure.
   DELETE FROM app_data.external_identities WHERE app_user_id=personal.app_user_id;
+  IF EXISTS (SELECT FROM pg_temp.direct_account_fk_counts_0254(personal.app_user_id))
+  THEN RAISE EXCEPTION '0254 unexpected direct blocker after mapping was removed'; END IF;
   DELETE FROM app_data.app_users WHERE app_user_id=personal.app_user_id;
   IF EXISTS (SELECT FROM app_data.app_users WHERE app_user_id=personal.app_user_id)
     OR EXISTS (SELECT FROM app_private.account_deletion_current WHERE app_user_id=personal.app_user_id)

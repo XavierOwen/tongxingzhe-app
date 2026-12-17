@@ -2,6 +2,7 @@
 \ir shared/database_state.sql
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
+\ir shared/direct_account_fk_counts_0254.sql
 \ir shared/accepted_contact_seed_0241.sql
 
 CREATE TEMP TABLE personal_scope_0253 AS
@@ -39,6 +40,10 @@ BEGIN
     OR EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id=a.app_user_id AND result_code='accepted')
     OR NOT EXISTS (SELECT FROM app_data.processed_commands p WHERE to_jsonb(p)=legacy)
   THEN RAISE EXCEPTION '0253 legacy control did not preserve unscoped receipt'; END IF;
+  IF NOT EXISTS (SELECT FROM pg_temp.direct_account_fk_counts_0254(a.app_user_id)
+      WHERE schema_name='app_data' AND table_name='processed_commands'
+        AND column_name='app_user_id' AND reference_count=1)
+  THEN RAISE EXCEPTION '0254 unexpected legacy receipt blocker count'; END IF;
   saved:=pg_temp.fixture_database_state();
   BEGIN
     DELETE FROM app_data.external_identities WHERE app_user_id=a.app_user_id;
