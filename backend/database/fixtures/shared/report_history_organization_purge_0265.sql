@@ -32,6 +32,10 @@ UNION ALL SELECT family,request_id FROM successor_release_0264;
 CREATE TEMP TABLE report_claims_0265 AS
 SELECT live.* FROM app_private.management_report_release_request_claims live
 JOIN report_request_keys_0265 r ON r.request_id=live.release_request_id;
+CREATE TEMP VIEW report_tombstones_0265 AS
+SELECT t.* FROM app_private.organization_purge_request_tombstones t
+WHERE EXISTS (SELECT FROM report_claims_0265 r WHERE r.release_family_id=t.claim_family);
+CREATE TEMP TABLE expected_report_tombstones_0265 AS TABLE report_tombstones_0265;
 
 DO $purge$
 DECLARE
@@ -42,6 +46,7 @@ DECLARE
   saved jsonb;
   count_remaining bigint;
   account_receipts jsonb;
+  report_receipts jsonb;
 BEGIN
   SELECT * INTO STRICT a FROM purged_scope_0265;
   SELECT jsonb_build_array(to_jsonb(w),to_jsonb(m),to_jsonb(c)) INTO STRICT account_receipts
@@ -58,16 +63,17 @@ BEGIN
   THEN RAISE EXCEPTION '0265 missing baseline and successor chains for organization purge'; END IF;
 
   SELECT * INTO STRICT first_call FROM app_private.finalize_organization_purge_v1(a.organization_workspace_id,a.deletion_request_id);
+  INSERT INTO expected_report_tombstones_0265(claim_family,request_uuid,purge_completed_at_utc)
+  SELECT release_family_id,release_request_id,first_call.purge_completed_at_utc FROM report_claims_0265;
+  SELECT jsonb_agg(to_jsonb(t) ORDER BY claim_family,request_uuid) INTO report_receipts
+  FROM expected_report_tombstones_0265 t;
   IF first_call.purge_completed_at_utc IS NULL
     OR EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id=a.organization_workspace_id)
     OR NOT EXISTS (SELECT FROM app_data.workspaces WHERE workspace_id=a.control_workspace_id)
     OR EXISTS (SELECT FROM app_private.management_report_release_request_claims live
        JOIN report_claims_0265 expected ON expected.release_request_id=live.release_request_id)
-    OR EXISTS (
-      SELECT FROM report_claims_0265 r
-      WHERE NOT EXISTS (SELECT FROM app_private.organization_purge_request_tombstones t
-        WHERE t.claim_family=r.release_family_id AND t.request_uuid=r.release_request_id
-          AND t.purge_completed_at_utc=first_call.purge_completed_at_utc)
+    OR report_receipts IS DISTINCT FROM (
+      SELECT jsonb_agg(to_jsonb(t) ORDER BY claim_family,request_uuid) FROM report_tombstones_0265 t
     ) OR (SELECT jsonb_object_agg(table_name,reference_count)
       FROM pg_temp.direct_account_fk_counts_0254(a.original_actor))
         IS DISTINCT FROM '{"external_identities":1}'::jsonb
@@ -93,11 +99,8 @@ BEGIN
     JOIN app_private.account_membership_end_completions_v1 m USING(deletion_request_id)
     JOIN app_private.account_governance_unlink_completions_v1 c USING(deletion_request_id)
     WHERE deletion_request_id=a.account_cycle
-  ) OR EXISTS (
-    SELECT FROM report_claims_0265 r
-    WHERE NOT EXISTS (SELECT FROM app_private.organization_purge_request_tombstones t
-      WHERE t.claim_family=r.release_family_id AND t.request_uuid=r.release_request_id
-        AND t.purge_completed_at_utc=first_call.purge_completed_at_utc)
+  ) OR report_receipts IS DISTINCT FROM (
+    SELECT jsonb_agg(to_jsonb(t) ORDER BY claim_family,request_uuid) FROM report_tombstones_0265 t
   ) THEN RAISE EXCEPTION '0265 removing synthetic identity changed retained evidence'; END IF;
 END
 $purge$;
