@@ -63,6 +63,9 @@ BEGIN
   PERFORM app_private.lock_due_account_cycle_v1(actor,cycle);
   SELECT ARRAY(SELECT c.contact_id FROM app_data.contacts c JOIN app_data.workspaces w USING(workspace_id)
     WHERE c.app_user_id=actor AND w.workspace_kind='organization') INTO contacts;
+  IF EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id=actor
+      AND aggregate_id=ANY(contacts) AND result_code<>'accepted')
+  THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='unbound receipt history requires separate handling'; END IF;
   -- Follow every accepted receipt by its stored cursor, verify the command
   -- kind and match the exact audit and revision before changing any actors.
   SELECT ARRAY(
@@ -106,6 +109,27 @@ BEGIN
 END
 $$;
 
+DO $unbound$
+DECLARE a uuid := (SELECT app_user_id FROM authors_0241 WHERE tag='due');
+  cycle uuid := (SELECT deletion_request_id FROM app_private.account_deletion_current WHERE app_user_id=a);
+  saved jsonb:=pg_temp.fixture_database_state();
+BEGIN
+  BEGIN
+    PERFORM pg_temp.transition_0242(a,cycle);
+    RAISE EXCEPTION '0248 unbound terminal receipt was guessed from its aggregate';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    IF SQLERRM<>'unbound receipt history requires separate handling' THEN RAISE; END IF;
+  END;
+  IF saved IS DISTINCT FROM pg_temp.fixture_database_state() THEN RAISE EXCEPTION '0248 failed call changed history'; END IF;
+END
+$unbound$;
+-- Exercise the previously supported case in this savepoint. Rolling back at
+-- the end of this arm restores the authentic unlinked receipt for the control.
+DELETE FROM app_data.processed_commands WHERE command_id='0248-terminal'
+AND app_user_id=(SELECT app_user_id FROM authors_0241 WHERE tag='due');
+
+CREATE TEMP TABLE outbox_0248 AS
+SELECT * FROM app_data.warehouse_outbox WHERE contact_id='0241-due';
 DO $proof$
 DECLARE a uuid := (SELECT app_user_id FROM authors_0241 WHERE tag='due');
   cycle uuid := (SELECT deletion_request_id FROM app_private.account_deletion_current WHERE app_user_id=a);
@@ -124,6 +148,8 @@ BEGIN
   IF pg_temp.transition_0242(a,cycle)<>3 THEN RAISE EXCEPTION '0242 wrong number of receipts'; END IF;
   IF EXISTS (TABLE old_chain_0242 EXCEPT ALL TABLE chain_0242)
     OR (SELECT count(*) FROM chain_0242)<>3
+    OR (SELECT count(*) FROM outbox_0248)<>3
+    OR EXISTS (TABLE outbox_0248 EXCEPT ALL TABLE app_data.warehouse_outbox)
     OR NOT EXISTS (
       SELECT FROM app_data.contacts c
       WHERE c.contact_id='0241-due' AND c.app_user_id IS NULL AND c.deleted_author_key IS NOT NULL

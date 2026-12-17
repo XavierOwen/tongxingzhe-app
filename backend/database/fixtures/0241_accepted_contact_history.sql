@@ -66,6 +66,29 @@ BEGIN
 END
 $writers$;
 
+-- A different command for the already-voided contact produces a conflict
+-- receipt only. The aggregate came from the request, not from a stored event.
+CREATE TEMP TABLE terminal_0248 AS
+SELECT h.tag,h.app_user_id,h.contact_id,r.*
+FROM history_0241 h CROSS JOIN LATERAL app_data.apply_contact_void_v3(
+  h.app_user_id,'0248-terminal',1,'contact.void.v1','0241-device',h.contact_id,3,
+  jsonb_build_object('contactId',h.contact_id,'workspaceId',h.workspace_id,'projectId',h.project_id,'reason','Synthetic terminal retry')) r;
+CREATE TEMP TABLE terminal_receipts_0248 AS
+SELECT p.* FROM app_data.processed_commands p JOIN terminal_0248 x USING(app_user_id)
+WHERE p.command_id='0248-terminal';
+DO $terminals$
+BEGIN
+  IF (SELECT count(*) FROM terminal_0248 WHERE (result_code,failure_code) =
+        ('conflict','contact_already_voided') AND server_cursor IS NULL)<>2
+    OR (SELECT count(*) FROM terminal_receipts_0248)<>2
+    OR EXISTS (SELECT FROM app_data.contact_audit_events e JOIN terminal_0248 x USING(app_user_id)
+      WHERE e.command_id='0248-terminal')
+    OR EXISTS (SELECT FROM app_data.contact_revision_conflicts f JOIN terminal_0248 x USING(app_user_id)
+      WHERE '0248-terminal' IN (f.command_id,f.resolution_command_id))
+  THEN RAISE EXCEPTION '0248 expected terminal receipts without audit, conflict fact or cursor'; END IF;
+END
+$terminals$;
+
 -- Keep original workspace ids inside recorded payloads. The import changes
 -- only the scope columns of these particular synthetic rows.
 CREATE TEMP TABLE feed_before_import_0241 AS
@@ -141,7 +164,9 @@ BEGIN
     OR EXISTS (SELECT FROM app_data.contact_revisions WHERE contact_id=c.contact_id)
     OR EXISTS (SELECT FROM app_data.contact_audit_events WHERE contact_id=c.contact_id)
     OR EXISTS (SELECT FROM app_data.change_feed WHERE workspace_id=w)
-    OR EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id=c.app_user_id AND aggregate_id=c.contact_id)
+    OR EXISTS (SELECT FROM app_data.processed_commands WHERE app_user_id=c.app_user_id AND aggregate_id=c.contact_id
+      AND command_id<>'0248-terminal')
+    OR EXISTS (TABLE terminal_receipts_0248 EXCEPT ALL TABLE app_data.processed_commands)
     OR EXISTS (SELECT FROM app_data.warehouse_outbox WHERE contact_id=c.contact_id)
     OR EXISTS (TABLE kept_0241 EXCEPT ALL TABLE history_graph_0241)
     OR saved IS DISTINCT FROM pg_temp.fixture_database_state()
