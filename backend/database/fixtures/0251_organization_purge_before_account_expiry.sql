@@ -78,7 +78,10 @@ BEGIN
 END
 $organizations$;
 
+\ir shared/account_restore_after_org_purge_0257.sql
+
 -- Advance the account only after the two organization purges.
+
 SET LOCAL session_replication_role=replica;
 UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
 WHERE app_user_id=(SELECT app_user_id FROM actor_0226);
