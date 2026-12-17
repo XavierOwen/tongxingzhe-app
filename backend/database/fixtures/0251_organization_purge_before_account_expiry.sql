@@ -66,6 +66,15 @@ BEGIN
     OR (SELECT count(*) FROM app_private.organization_purge_request_tombstones t JOIN orgs_0251 matched_org
         ON t.request_uuid=matched_org.deletion_request_id WHERE t.claim_family='organization-deletion-request')<>2
   THEN RAISE EXCEPTION '0251 account was not pending with empty membership scope'; END IF;
+  saved:=pg_temp.fixture_database_state();
+  BEGIN
+    PERFORM app_private.expire_due_account_workspace_and_memberships_v1(a.app_user_id,a.cycle);
+    RAISE EXCEPTION '0251 accepted premature account expiry after both organization purges';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    IF SQLERRM<>'account expiry not due' THEN RAISE; END IF;
+  END;
+  IF saved IS DISTINCT FROM pg_temp.fixture_database_state()
+  THEN RAISE EXCEPTION '0251 premature expiry changed history'; END IF;
 END
 $organizations$;
 
