@@ -145,10 +145,13 @@ BEGIN
 END
 $proof$;
 
+\ir attempt_author_key_0245.sql
+-- Record the control in the new feed row shape after the 0245 column additions.
+CREATE TEMP TABLE kept_full_0245 AS SELECT * FROM history_graph_0241 WHERE tag='control';
 SET CONSTRAINTS ALL DEFERRED;
 \ir seed_organization_expiry_0233.sql
 SET CONSTRAINTS ALL IMMEDIATE;
-SET CONSTRAINTS app_data.feed_0242,app_data.receipt_feed_0242 DEFERRED;
+SET CONSTRAINTS app_data.feed_contact_0245,app_data.feed_attempt_0245,app_data.receipt_feed_0242 DEFERRED;
 DO $purge$
 DECLARE w uuid := (SELECT workspace_id FROM organizations_0241 WHERE tag='due');
   cycle uuid := (SELECT deletion_request_id FROM purge_cycle_0233); first_call record; replay record;
@@ -159,10 +162,12 @@ BEGIN
   IF first_call IS DISTINCT FROM replay OR first_call.purge_completed_at_utc IS NULL
     OR EXISTS (SELECT FROM app_data.processed_commands WHERE organization_id=w)
     OR EXISTS (SELECT FROM app_data.change_feed WHERE workspace_id=w)
+    OR EXISTS (SELECT FROM app_data.contact_attempts WHERE workspace_id=w)
+    OR EXISTS (TABLE kept_attempts_0245 EXCEPT ALL SELECT * FROM attempt_rows_0245 WHERE tag='control')
     OR EXISTS (SELECT FROM app_data.contact_audit_events WHERE contact_id='0241-due')
     OR EXISTS (SELECT FROM app_data.contact_revisions WHERE contact_id='0241-due')
     OR EXISTS (SELECT FROM app_data.warehouse_outbox WHERE contact_id='0241-due')
-    OR EXISTS (TABLE kept_chain_0242 EXCEPT ALL TABLE history_graph_0241)
+    OR EXISTS (TABLE kept_full_0245 EXCEPT ALL TABLE history_graph_0241)
   THEN RAISE EXCEPTION '0242 purge outside history scope'; END IF;
 END
 $purge$;
