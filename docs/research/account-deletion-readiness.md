@@ -199,11 +199,20 @@ PostgreSQL 16 新库和带上述导入历史的 0226→0227 升级库均已验�
 
 [0269](../../backend/database/fixtures/shared/coordinated_draft_attempt_expiry_0269.sql)把这段真实草稿和来源尝试一起交给 0227。调用前两条清除凭据都不存在。协调器按草稿、尝试、空间的次序完成清除，留下对应的三份凭据，重放无写入。PostgreSQL 16 新库与先写入草稿和尝试的 0226→0227 升级库均通过。
 
+## 已结束成员关系解除账号引用的结构实验
+
+[0272](../../backend/database/fixtures/0272_ended_membership_reference_rehearsal.sql)在真实 0227 完成后，先验证现有成员历史规则仍拒绝修改账号。随后只在回滚事务内对两个指定的合成已结束成员行演练解除直接账号引用，保持成员、项目成员、所有权、授权的原身份键及区间。
+
+- 在没有报告凭据的样本里，原账号仅余外部身份映射这一直接限制外键。移除合成映射和账号行后，实际 0109 可清除一个独立到期的组织，另一组织的四类成员历史与原账号三份期满凭据逐字段保持原样，重放无写入。
+- 在另一对照中，期满前先实际发布一份渠道周报。成员引用解除后，旧发布行仍引用原账号，0109 拒绝组织清除并报告发布来源不一致。整次拒绝保留原数据。恢复原成员表示后，同一组织的清除正常完成。
+
+两种情形在 PostgreSQL 16 新库和已存成员历史的 0226→0227 升级库通过。持久成员身份表示、报告来源历史及并发锁序需要联合设计。
+
 ## 下一轮待确认的边界
 
 | 待定行为 | 可独立开展的数据库工作 | 已有证据 |
 | --- | --- | --- |
-| 仍存续组织的成员、发布凭据和共享跟进历史如何去关联 | 核对当前保留的身份列、外键和按组织清除的依赖。按角色给出合成样本及可验证的保留条件 | [0246 账号行](../../backend/database/fixtures/0246_account_row_retirement.sql)、[0237 发布历史](0237-report-history.md)、[组织跟进](followup-history-expiry-proof.md) |
+| 仍存续组织的成员、发布凭据和共享跟进历史如何去关联 | 核对当前保留的身份列、外键和按组织清除的依赖。按角色给出合成样本及可验证的保留条件 | [0272 成员引用](../../backend/database/fixtures/0272_ended_membership_reference_rehearsal.sql)、[0237 发布历史](0237-report-history.md)、[组织跟进](followup-history-expiry-proof.md) |
 | 无可信范围的旧终态回执、跨作者的命令历史 | 核对现有入口能生成的原回执和完整来源链。仅在明确归属时补回滚验证 | [0243、0249–0253、0270–0271](accepted-contact-history.md) |
 | 导入、导出、预览和终态审计 | 用合成历史核对每类审计依赖及不可变约束，明确哪些结果仍需要保留规则 | [0261 导出](../../backend/database/fixtures/0261_personal_export_audit_expiry.sql)、[0262 导入](../../backend/database/fixtures/0262_personal_csv_import_expiry.sql) |
 
