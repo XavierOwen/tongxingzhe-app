@@ -1,9 +1,39 @@
 \set ON_ERROR_STOP on
 \ir shared/database_state.sql
 BEGIN;
+\if :{?check_0227_editor_history}
+CREATE TEMP TABLE actor_0221 AS
+SELECT app_user_id,cycle,subject FROM public.fixture_0227_editor_history;
+CREATE TEMP TABLE organization_0222 AS
+SELECT first_org AS organization_workspace_id FROM public.fixture_0227_editor_history;
+CREATE TEMP TABLE author_scope_0229_ids AS
+SELECT app_user_id AS subject_id,other_id,first_org AS organization_workspace_id FROM public.fixture_0227_editor_history;
+CREATE TEMP TABLE author_scope_0229_second_org AS
+SELECT second_org AS organization_workspace_id FROM public.fixture_0227_editor_history;
+DO $upgrade$
+BEGIN
+  IF (SELECT max(version) FROM app_migrations.schema_migrations)<>'0229_due_organization_author_scope'
+    OR pg_temp.fixture_database_state() IS DISTINCT FROM (SELECT saved FROM public.fixture_0227_editor_history)
+  THEN RAISE EXCEPTION '0270 upgrade changed prior author/editor history'; END IF;
+END
+$upgrade$;
+\else
 \set subject_0222 'fixture-0243'
 \ir shared/seed_0222_contact_history.sql
 \ir shared/seed_0229_organization_author_scope.sql
+-- The read-only 0229 sample uses a personal questionnaire UUID for its
+-- organization contacts. Give both organization projects their own version
+-- before rehearsing independent organization purge.
+INSERT INTO app_data.questionnaire_versions(project_id,version_number,status,is_current)
+SELECT organization_project_id,1,'published',true FROM author_scope_0229_ids
+UNION ALL
+SELECT project_id,1,'published',true FROM author_scope_0229_second_org;
+UPDATE app_data.contacts c SET questionnaire_version_id=q.questionnaire_version_id
+FROM app_data.questionnaire_versions q
+WHERE q.project_id=c.project_id AND c.project_id IN (
+  SELECT organization_project_id FROM author_scope_0229_ids
+  UNION ALL SELECT project_id FROM author_scope_0229_second_org
+);
 SELECT app_private.request_account_deletion_v1(app_user_id,cycle) FROM actor_0221;
 SET LOCAL session_replication_role=replica;
 UPDATE app_private.account_deletion_current SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
@@ -11,6 +41,21 @@ WHERE app_user_id=(SELECT app_user_id FROM actor_0221);
 UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
 WHERE request_id=(SELECT cycle FROM actor_0221);
 SET LOCAL session_replication_role=origin;
+\if :{?seed_0227_editor_history}
+DO $prior$
+BEGIN
+  IF (SELECT max(version) FROM app_migrations.schema_migrations)<>'0227_coordinate_account_expiry'
+  THEN RAISE EXCEPTION '0270 requires a populated 0227 database'; END IF;
+END
+$prior$;
+CREATE TABLE public.fixture_0227_editor_history AS
+SELECT a.app_user_id,a.cycle,a.subject,ids.other_id,ids.organization_workspace_id AS first_org,
+  second.organization_workspace_id AS second_org,pg_temp.fixture_database_state() AS saved
+FROM actor_0221 a CROSS JOIN author_scope_0229_ids ids CROSS JOIN author_scope_0229_second_org second;
+COMMIT;
+\quit
+\endif
+\endif
 \ir shared/author_transition_0232.sql
 ALTER TABLE app_data.contact_revisions
   ADD COLUMN deleted_editor_key uuid,
@@ -115,5 +160,6 @@ BEGIN
   THEN RAISE EXCEPTION '0243 replay changed history'; END IF;
 END
 $roles$;
+\ir shared/sequential_editor_expiry_0270.sql
 \ir shared/restore_author_schema_0232.sql
 ROLLBACK;
