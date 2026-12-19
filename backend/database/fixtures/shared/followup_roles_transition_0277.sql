@@ -196,8 +196,10 @@ BEGIN
     OR EXISTS (SELECT FROM changes_0277 x LEFT JOIN followup_rows_0277 f
       ON (f.relation_id,f.row_key)=(x.relation,x.row_key)
       WHERE x.relation<>'app_data.organization_memberships'::regclass AND f.document IS DISTINCT FROM x.new_document)
-    OR EXISTS (SELECT FROM projections_0277 WHERE archived AND valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM role_rows_0277 r WHERE r.deleted_key IS NOT NULL AND r.aligned IS NOT TRUE)
+    OR EXISTS (SELECT FROM projections_0277 p JOIN changes_0277 x
+      ON (p.relation_id,p.row_key)=(x.relation,x.row_key) WHERE p.valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM role_rows_0277 r JOIN changes_0277 x
+      ON (r.relation_id,r.row_key)=(x.relation,x.row_key) WHERE r.aligned IS NOT TRUE)
   THEN RAISE EXCEPTION '0277 joint follow-up transition incomplete'; END IF;
   DELETE FROM changes_0277;
   DELETE FROM keys_0277;

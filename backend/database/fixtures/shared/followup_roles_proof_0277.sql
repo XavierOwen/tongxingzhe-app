@@ -1,6 +1,14 @@
 CREATE TEMP TABLE before_0277 AS SELECT pg_temp.fixture_database_state() AS state;
 CREATE TEMP TABLE members_before_0277 AS TABLE app_data.organization_memberships;
 CREATE TEMP TABLE followup_before_0277 AS TABLE followup_rows_0277;
+-- Capture the actual actor's rows before unlinking, so unrelated archived
+-- histories in a restored database cannot affect the sample assertions.
+CREATE TEMP TABLE affected_roles_0277 AS
+SELECT relation_id,row_key,actor_column FROM role_rows_0277
+WHERE actor_id=(SELECT app_user_id FROM actor_0226);
+CREATE TEMP TABLE affected_projections_0277 AS
+SELECT relation_id,row_key FROM projections_0277
+WHERE (SELECT app_user_id FROM actor_0226) IN (creator,updater,initial_actor,current_actor);
 CREATE TEMP TABLE role_counts_before_0277 AS
 SELECT workspace_id,relation_id,actor_column,count(*) AS reference_count FROM role_rows_0277
 WHERE actor_id=(SELECT app_user_id FROM actor_0226) GROUP BY 1,2,3;
@@ -15,7 +23,8 @@ BEGIN
     OR (SELECT sum(reference_count) FROM pg_temp.direct_account_fk_counts_0254(a.app_user_id)) IS DISTINCT FROM 40::numeric
     OR (SELECT count(DISTINCT (relation_id,row_key)) FROM role_rows_0277 WHERE actor_id=a.app_user_id)<>33
     OR EXISTS (SELECT FROM role_rows_0277 r WHERE r.actor_id=a.app_user_id AND (r.aligned IS NOT TRUE OR r.workspace_id NOT IN (a.org_id,a.second_org_id)))
-    OR EXISTS (SELECT FROM projections_0277 WHERE valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM projections_0277 p JOIN affected_projections_0277 x USING(relation_id,row_key)
+      WHERE p.valid_source IS NOT TRUE)
   THEN RAISE EXCEPTION '0277 incomplete or unaligned synthetic role inventory'; END IF;
 
   -- 0230 recorded access scope by the event workspace. The 0109 cross-root
@@ -53,9 +62,12 @@ $preflight$;
 SAVEPOINT last_failure_0277;
 CREATE FUNCTION pg_temp.fail_creation_0277() RETURNS trigger LANGUAGE plpgsql AS $fault$
 BEGIN
-  IF NOT EXISTS (SELECT FROM app_data.organization_memberships WHERE deleted_author_key IS NOT NULL)
-    OR NOT EXISTS (SELECT FROM app_data.promotion_target_assignments WHERE deleted_assignee_key IS NOT NULL AND end_reason='account_expired')
-    OR NOT EXISTS (SELECT FROM app_data.promotion_target_institution_relation_revisions WHERE deleted_editor_key IS NOT NULL)
+  IF NOT EXISTS (SELECT FROM changes_0277 x JOIN app_data.organization_memberships m
+      ON x.relation=m.tableoid AND x.new_document=to_jsonb(m) WHERE m.deleted_author_key=x.author_key)
+    OR NOT EXISTS (SELECT FROM changes_0277 x JOIN app_data.promotion_target_assignments t
+      ON x.relation=t.tableoid AND x.new_document=to_jsonb(t) WHERE t.deleted_assignee_key=x.author_key AND t.end_reason='account_expired')
+    OR NOT EXISTS (SELECT FROM changes_0277 x JOIN app_data.promotion_target_institution_relation_revisions t
+      ON x.relation=t.tableoid AND x.new_document=to_jsonb(t) WHERE t.deleted_editor_key=x.author_key)
   THEN RAISE EXCEPTION '0277 last fault did not reach previous roles'; END IF;
   RAISE EXCEPTION USING ERRCODE='P0277',MESSAGE='0277 simulated creation history fault';
 END
@@ -112,10 +124,14 @@ BEGIN
         THEN r.actor_id IS NOT NULL OR r.deleted_key IS NULL OR NOT EXISTS (
           SELECT FROM app_data.organization_memberships m WHERE m.organization_workspace_id=r.workspace_id
             AND m.deleted_author_key=r.deleted_key AND m.app_user_id IS NULL)
-        ELSE r.actor_id IS DISTINCT FROM (b.document->>r.actor_column)::uuid OR r.deleted_key IS NOT NULL END)
-    OR EXISTS (SELECT FROM projections_0277 WHERE valid_source IS NOT TRUE)
-    OR (SELECT count(DISTINCT deleted_key) FROM role_rows_0277)<>2
-    OR EXISTS (SELECT FROM role_rows_0277 WHERE deleted_key IS NOT NULL GROUP BY workspace_id HAVING count(DISTINCT deleted_key)<>1)
+        ELSE r.actor_id IS DISTINCT FROM (b.document->>r.actor_column)::uuid
+          OR r.deleted_key IS DISTINCT FROM (b.document->>r.key_column)::uuid END)
+    OR EXISTS (SELECT FROM projections_0277 p JOIN affected_projections_0277 x USING(relation_id,row_key)
+      WHERE p.valid_source IS NOT TRUE)
+    OR (SELECT count(DISTINCT r.deleted_key) FROM role_rows_0277 r JOIN affected_roles_0277 x
+      USING(relation_id,row_key,actor_column))<>2
+    OR EXISTS (SELECT FROM role_rows_0277 r JOIN affected_roles_0277 x USING(relation_id,row_key,actor_column)
+      GROUP BY r.workspace_id HAVING count(DISTINCT r.deleted_key)<>1)
   THEN RAISE EXCEPTION '0277 non-identity history or independent role changed'; END IF;
   SELECT versions INTO STRICT observed_versions FROM versions_0277;
   PERFORM app_private.expire_due_account_workspace_and_memberships_v1(a.app_user_id,a.cycle);
@@ -135,13 +151,13 @@ BEGIN
   SELECT * INTO STRICT a FROM actor_0226;
   SELECT * INTO STRICT s FROM samples_0277 WHERE label='org_a';
   SELECT * INTO STRICT c FROM personal_controls_0277 WHERE actor_id=a.other_id;
-  IF (SELECT count(*) FROM app_data.promotion_target_creation_requests WHERE request_id='0277-shared-request')<>2
+  IF (SELECT count(*) FROM app_data.promotion_target_creation_requests WHERE request_id='0277-shared-request' AND promotion_target_id IN (s.person,c.target_id))<>2
     OR NOT EXISTS (SELECT FROM app_data.promotion_target_creation_requests WHERE request_id='0277-shared-request'
       AND promotion_target_id=c.target_id AND actor_app_user_id=a.other_id AND deleted_requester_key IS NULL)
-    OR (SELECT count(*) FROM app_data.promotion_target_institution_relation_revisions WHERE mutation_id='0277-shared-mutation')<>2
+    OR (SELECT count(*) FROM app_data.promotion_target_institution_relation_revisions WHERE mutation_id='0277-shared-mutation' AND relationship_id IN (SELECT relationship_id FROM samples_0277))<>2
     OR NOT EXISTS (SELECT FROM app_data.promotion_target_institution_relation_revisions WHERE mutation_id='0277-shared-mutation'
       AND changed_by_app_user_id=a.other_id AND deleted_editor_key IS NULL)
-    OR (SELECT count(*) FROM app_data.promotion_target_relationship_revisions WHERE mutation_id='0277-shared-project-mutation')<>2
+    OR (SELECT count(*) FROM app_data.promotion_target_relationship_revisions WHERE mutation_id='0277-shared-project-mutation' AND promotion_target_id IN (SELECT person FROM samples_0277))<>2
     OR NOT EXISTS (SELECT FROM app_data.promotion_target_relationship_revisions WHERE mutation_id='0277-shared-project-mutation'
       AND changed_by_app_user_id=a.other_id AND deleted_editor_key IS NULL)
   THEN RAISE EXCEPTION '0277 shared live/archived request identity collapsed'; END IF;
