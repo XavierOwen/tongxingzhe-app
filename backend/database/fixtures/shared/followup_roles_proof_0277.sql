@@ -23,8 +23,8 @@ BEGIN
     OR (SELECT sum(reference_count) FROM pg_temp.direct_account_fk_counts_0254(a.app_user_id)) IS DISTINCT FROM 40::numeric
     OR (SELECT count(DISTINCT (relation_id,row_key)) FROM role_rows_0277 WHERE actor_id=a.app_user_id)<>33
     OR EXISTS (SELECT FROM role_rows_0277 r WHERE r.actor_id=a.app_user_id AND (r.aligned IS NOT TRUE OR r.workspace_id NOT IN (a.org_id,a.second_org_id)))
-    OR EXISTS (SELECT FROM projections_0277 p JOIN affected_projections_0277 x USING(relation_id,row_key)
-      WHERE p.valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM projections_0277 projection JOIN affected_projections_0277 x USING(relation_id,row_key)
+      WHERE projection.valid_source IS NOT TRUE)
   THEN RAISE EXCEPTION '0277 incomplete or unaligned synthetic role inventory'; END IF;
 
   -- 0230 recorded access scope by the event workspace. The 0109 cross-root
@@ -126,8 +126,8 @@ BEGIN
             AND m.deleted_author_key=r.deleted_key AND m.app_user_id IS NULL)
         ELSE r.actor_id IS DISTINCT FROM (b.document->>r.actor_column)::uuid
           OR r.deleted_key IS DISTINCT FROM (b.document->>r.key_column)::uuid END)
-    OR EXISTS (SELECT FROM projections_0277 p JOIN affected_projections_0277 x USING(relation_id,row_key)
-      WHERE p.valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM projections_0277 projection JOIN affected_projections_0277 x USING(relation_id,row_key)
+      WHERE projection.valid_source IS NOT TRUE)
     OR (SELECT count(DISTINCT r.deleted_key) FROM role_rows_0277 r JOIN affected_roles_0277 x
       USING(relation_id,row_key,actor_column))<>2
     OR EXISTS (SELECT FROM role_rows_0277 r JOIN affected_roles_0277 x USING(relation_id,row_key,actor_column)
