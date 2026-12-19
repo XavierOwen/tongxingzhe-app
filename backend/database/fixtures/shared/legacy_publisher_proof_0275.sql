@@ -14,13 +14,16 @@ BEGIN
   SELECT * INTO STRICT a FROM releases_0275 WHERE family='channel' AND project_id=s.project_id AND ordinal=1;
   SELECT * INTO STRICT b FROM releases_0275 WHERE family='channel' AND project_id=s.project_id AND ordinal=2;
 
+  -- Restored databases also contain independent committed report history.
+  -- Exact counts and source completeness here concern the two seeded organizations.
   IF (SELECT count(*) FROM releases_0275)<>28 OR (SELECT count(*) FROM replacements_0275)<>11
-    OR (SELECT count(*) FROM history_0275)<>75 OR (SELECT count(*) FROM history_0275 WHERE actor_id=s.actor_id)<>45
+    OR (SELECT count(*) FROM history_0275 WHERE workspace_id IN (s.org_id,s.other_org_id))<>75 OR (SELECT count(*) FROM history_0275 WHERE actor_id=s.actor_id)<>45
     OR (SELECT sum(reference_count) FROM pg_temp.direct_account_fk_counts_0254(s.actor_id)) IS DISTINCT FROM 48::numeric
-    OR EXISTS (SELECT FROM authorization_0275 WHERE valid_source IS NOT TRUE OR (actor_id=s.actor_id AND ended IS NOT TRUE))
-    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE valid_pair IS NOT TRUE)
+    OR EXISTS (SELECT FROM authorization_0275 WHERE workspace_id IN (s.org_id,s.other_org_id)
+      AND (valid_source IS NOT TRUE OR (actor_id=s.actor_id AND ended IS NOT TRUE)))
+    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_pair IS NOT TRUE)
   THEN RAISE EXCEPTION '0275 missing or inconsistent initial report chain'; END IF;
 
   BEGIN
@@ -70,8 +73,10 @@ $preflight$;
 SAVEPOINT late_failure_0275;
 CREATE FUNCTION pg_temp.fail_snapshot_0275() RETURNS trigger LANGUAGE plpgsql AS $fault$
 BEGIN
-  IF NOT EXISTS (SELECT FROM history_0275 WHERE kind='replacement' AND deleted_author_key IS NOT NULL)
-    OR NOT EXISTS (SELECT FROM history_0275 WHERE kind='attempt' AND deleted_author_key IS NOT NULL)
+  IF NOT EXISTS (SELECT FROM history_0275 WHERE kind='replacement' AND deleted_author_key IS NOT NULL
+      AND workspace_id IN (SELECT org_id FROM scope_0275 UNION ALL SELECT other_org_id FROM scope_0275))
+    OR NOT EXISTS (SELECT FROM history_0275 WHERE kind='attempt' AND deleted_author_key IS NOT NULL
+      AND workspace_id IN (SELECT org_id FROM scope_0275 UNION ALL SELECT other_org_id FROM scope_0275))
   THEN RAISE EXCEPTION '0275 late fault did not reach converted rows'; END IF;
   RAISE EXCEPTION USING ERRCODE='P0275',MESSAGE='0275 simulated snapshot failure';
 END
@@ -114,12 +119,13 @@ BEGIN
         OR b.document-'requested_by_app_user_id'-'created_by_app_user_id'-'deleted_author_key'
           IS DISTINCT FROM r.document-'requested_by_app_user_id'-'created_by_app_user_id'-'deleted_author_key'
       ELSE b.document IS DISTINCT FROM r.document END)
-    OR EXISTS (SELECT FROM authorization_0275 WHERE valid_source IS NOT TRUE OR (deleted_author_key IS NOT NULL AND ended IS NOT TRUE))
-    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE valid_pair IS NOT TRUE)
-    OR (SELECT count(DISTINCT deleted_author_key) FROM history_0275)<>2
-    OR EXISTS (SELECT FROM history_0275 WHERE deleted_author_key IS NOT NULL GROUP BY workspace_id HAVING count(DISTINCT deleted_author_key)<>1)
+    OR EXISTS (SELECT FROM authorization_0275 WHERE workspace_id IN (s.org_id,s.other_org_id)
+      AND (valid_source IS NOT TRUE OR (deleted_author_key IS NOT NULL AND ended IS NOT TRUE)))
+    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_pair IS NOT TRUE)
+    OR (SELECT count(DISTINCT deleted_author_key) FROM history_0275 WHERE workspace_id IN (s.org_id,s.other_org_id))<>2
+    OR EXISTS (SELECT FROM history_0275 WHERE deleted_author_key IS NOT NULL AND workspace_id IN (s.org_id,s.other_org_id) GROUP BY workspace_id HAVING count(DISTINCT deleted_author_key)<>1)
   THEN RAISE EXCEPTION '0275 changed report lineage or attribution outside intended rows'; END IF;
   SELECT versions INTO STRICT observed_versions FROM versions_0275;
   PERFORM app_private.expire_due_account_workspace_and_memberships_v1(s.actor_id,s.cycle);

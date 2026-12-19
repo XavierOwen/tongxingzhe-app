@@ -127,7 +127,8 @@ SELECT a.*,
     AND lo.document->>'reporting_time_zone'=hi.document->>'reporting_time_zone'
     AND (lo.document->>'data_cutoff_utc')::timestamptz < (hi.document->>'data_cutoff_utc')::timestamptz
     AND (lo.document->>'released_at_utc')::timestamptz < (hi.document->>'released_at_utc')::timestamptz) AS valid_pair,
-  lo.actor_id AS superseded_actor,hi.actor_id AS replacement_actor
+  lo.actor_id AS superseded_actor,hi.actor_id AS replacement_actor,
+  lo.deleted_author_key AS superseded_key,hi.deleted_author_key AS replacement_key
 FROM authorization_0275 a LEFT JOIN snapshots_with_source_0275 lo ON lo.row_id=(a.document->>'superseded_snapshot_id')::uuid
 LEFT JOIN snapshots_with_source_0275 hi ON hi.row_id=(a.document->>'replacement_snapshot_id')::uuid
 WHERE a.kind='replacement';
@@ -192,7 +193,7 @@ BEGIN
     OR EXISTS (SELECT FROM authorization_0275 a WHERE a.deleted_author_key IS NOT NULL AND (a.valid_source AND a.ended) IS NOT TRUE)
     OR EXISTS (SELECT FROM snapshots_with_source_0275 s WHERE s.deleted_author_key IS NOT NULL AND s.valid_source IS NOT TRUE)
     OR EXISTS (SELECT FROM delegated_with_source_0275 d WHERE d.deleted_author_key IS NOT NULL AND d.valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM replacement_sources_0275 r WHERE (r.deleted_author_key IS NOT NULL OR superseded_actor IS NULL OR replacement_actor IS NULL)
+    OR EXISTS (SELECT FROM replacement_sources_0275 r WHERE (r.deleted_author_key IS NOT NULL OR r.superseded_key IS NOT NULL OR r.replacement_key IS NOT NULL)
       AND r.valid_pair IS NOT TRUE)
   THEN RAISE EXCEPTION '0275 incomplete historical transition'; END IF;
   DELETE FROM changes_0275;
