@@ -1,0 +1,80 @@
+-- Reuse the independent actor, workspace, project, target and generation
+-- roots, member list, current manifest and activation/preview checks from 0280.
+\ir terminal_merge_sources_0280.sql
+
+CREATE TEMP VIEW confirmed_generations_0283 AS
+SELECT g.generation_id,g.created_by_app_user_id AS actor_id,g.workspace_id,g.target_ids,g.target_type,
+  e.project_id,e.request_id,e.ended_at_utc,g.activated_at_utc,
+  (e.actor_app_user_id=g.created_by_app_user_id AND e.workspace_id=g.workspace_id
+    AND e.operation='personal_target_known_source_merge_end' AND e.reason='known_source_split' AND e.outcome='ended'
+    AND e.ended_at_utc>=g.activated_at_utc AND e.target_count=2
+    AND e.fact_count=g.current_fact_count AND e.fact_fingerprint=g.current_fact_fingerprint
+    AND w.workspace_kind='personal' AND w.personal_owner_app_user_id=g.created_by_app_user_id AND p.workspace_id=g.workspace_id
+    AND cardinality(g.target_ids)=2 AND NOT EXISTS (
+      SELECT FROM app_private.personal_target_merge_generation_members_v1 m
+      LEFT JOIN app_data.promotion_targets t USING(promotion_target_id)
+      WHERE m.generation_id=g.generation_id AND (m.workspace_id=g.workspace_id AND m.target_type=g.target_type
+        AND t.workspace_id=g.workspace_id AND t.target_type=g.target_type AND t.created_by_app_user_id=g.created_by_app_user_id
+        AND t.status='active') IS NOT TRUE)
+    AND NOT EXISTS (SELECT FROM app_private.personal_target_merge_active_members_v1 a WHERE a.generation_id=g.generation_id)
+    AND entry.actor_app_user_id=g.created_by_app_user_id AND entry.workspace_id=g.workspace_id AND entry.project_id=e.project_id
+    AND entry.request_id=e.request_id AND entry.generation_id=g.generation_id
+    AND EXISTS (SELECT FROM app_private.personal_merge_mixed_project_entry_origins_v1 o
+      WHERE (o.actor_app_user_id,o.request_id)=(entry.actor_app_user_id,entry.request_id))
+    AND app_private.personal_merge_mixed_project_entry_resolution_proof_v1(entry.actor_app_user_id,entry.request_id)) AS valid_source
+FROM generation_proofs_0280 g
+LEFT JOIN app_private.personal_target_merge_end_events_v1 e USING(generation_id)
+LEFT JOIN app_private.personal_merge_mixed_project_entry_requests_v1 entry USING(generation_id)
+LEFT JOIN app_data.workspaces w ON w.workspace_id=g.workspace_id
+LEFT JOIN app_data.projects p ON p.project_id=e.project_id;
+
+-- A child can also be encountered from the contact, contact identity key,
+-- source target, original generation, project, or pending-fact header.
+-- Keep both standalone child families in the inventory for rejection.
+CREATE TEMP VIEW split_children_0283 AS
+SELECT r.tableoid AS relation_id,'contact'::text AS family,true AS supported,to_jsonb(r) AS document
+FROM app_private.personal_merge_contact_history_applications_v1 r
+UNION ALL SELECT r.tableoid,'contact',true,to_jsonb(r) FROM app_private.personal_merge_contact_current_revisions_v1 r
+UNION ALL SELECT r.tableoid,'contact',true,to_jsonb(r) FROM app_private.personal_merge_contact_current_choices_v1 r
+UNION ALL SELECT r.tableoid,'contact',false,to_jsonb(r) FROM app_private.personal_merge_contact_applications_v1 r
+UNION ALL SELECT r.tableoid,'project',true,to_jsonb(r) FROM app_private.personal_merge_project_relationship_history_applications_v1 r
+UNION ALL SELECT r.tableoid,'project',true,to_jsonb(r) FROM app_private.personal_merge_project_relationship_current_choices_v1 r
+UNION ALL SELECT r.tableoid,'project',true,to_jsonb(r) FROM app_private.personal_merge_mixed_project_entry_origins_v1 r
+UNION ALL SELECT r.tableoid,'project',false,to_jsonb(r) FROM app_private.personal_merge_project_entry_origins_v1 r;
+
+CREATE TEMP VIEW child_roots_0283 AS
+WITH identifiers AS (
+  SELECT r.*,(r.document->>'actor_app_user_id')::uuid AS actor_id,(r.document->>'request_id')::uuid AS request_id,
+    (r.document->>'project_id')::uuid AS project_id,(r.document->>'source_target_id')::uuid AS target_id,
+    (r.document->>'original_merge_generation_id')::uuid AS original_generation_id,
+    r.document->>'contact_id' AS contact_id,(r.document->>'contact_identity_key')::bigint AS contact_key,
+    coalesce(r.document->>'pending_fact_id',r.document->>'selected_pending_fact_id')::uuid AS pending_id
+  FROM split_children_0283 r
+)
+SELECT i.*,e.generation_id,e.workspace_id AS parent_workspace,c.workspace_id AS contact_workspace,
+  c.app_user_id AS contact_actor,c.project_id AS contact_project,kc.workspace_id AS key_workspace,kc.app_user_id AS key_actor,
+  cp.generation_id AS contact_pending_generation,pp.generation_id AS project_pending_generation,
+  (i.supported AND e.actor_app_user_id=i.actor_id AND e.request_id=i.request_id
+    AND CASE WHEN i.family='contact' THEN
+      c.app_user_id=i.actor_id AND c.workspace_id=e.workspace_id
+      AND k.contact_id=i.contact_id AND k.contact_identity_key=i.contact_key
+      AND (i.pending_id IS NULL OR (cp.actor_app_user_id=i.actor_id AND cp.workspace_id=e.workspace_id
+        AND cp.generation_id=e.generation_id AND cp.contact_id=i.contact_id AND cp.project_id=c.project_id))
+    ELSE p.workspace_id=e.workspace_id AND t.workspace_id=e.workspace_id AND t.created_by_app_user_id=i.actor_id
+      AND (i.original_generation_id IS NULL OR i.original_generation_id=e.generation_id)
+      AND (i.pending_id IS NULL OR (pp.actor_app_user_id=i.actor_id AND pp.workspace_id=e.workspace_id
+        AND pp.generation_id=e.generation_id AND pp.project_id=i.project_id))
+    END
+    AND (i.target_id IS NULL OR EXISTS (
+      SELECT FROM app_private.personal_target_merge_generation_members_v1 m
+      WHERE m.generation_id=e.generation_id AND m.workspace_id=e.workspace_id AND m.promotion_target_id=i.target_id))) AS valid_source
+FROM identifiers i
+LEFT JOIN app_private.personal_merge_mixed_project_entry_requests_v1 e
+  ON (e.actor_app_user_id,e.request_id)=(i.actor_id,i.request_id)
+LEFT JOIN app_data.contacts c ON c.contact_id=i.contact_id
+LEFT JOIN app_private.personal_merge_contact_keys_v1 k ON k.contact_identity_key=i.contact_key
+LEFT JOIN app_data.contacts kc ON kc.contact_id=k.contact_id
+LEFT JOIN app_data.projects p ON p.project_id=i.project_id
+LEFT JOIN app_data.promotion_targets t ON t.promotion_target_id=i.target_id
+LEFT JOIN app_private.personal_merge_unassigned_contact_requests_v1 cp ON i.family='contact' AND cp.pending_fact_id=i.pending_id
+LEFT JOIN app_private.personal_merge_unassigned_project_relationship_requests_v1 pp ON i.family='project' AND pp.pending_fact_id=i.pending_id;
