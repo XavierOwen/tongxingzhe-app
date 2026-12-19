@@ -12,13 +12,13 @@ BEGIN
   FOR h IN TABLE history_relations_0275 LOOP
     EXECUTE format('ALTER TABLE %s ADD COLUMN deleted_author_key uuid, ALTER COLUMN %I DROP NOT NULL,
       ADD CHECK (num_nonnulls(%I,deleted_author_key)=1)',h.relation,h.actor_column,h.actor_column);
-    IF h.kind IN ('attempt','replacement') THEN
+    IF h.has_membership THEN
       EXECUTE format('ALTER TABLE %s ADD FOREIGN KEY (organization_workspace_id,organization_membership_id,deleted_author_key)
         REFERENCES app_data.organization_memberships(organization_workspace_id,organization_membership_id,deleted_author_key)',h.relation);
     END IF;
     queries:=array_append(queries,format('SELECT %L::text AS kind,%L::text AS family,
       t.tableoid AS relation_id,t.%I AS row_id,t.ctid AS row_version,t.%I AS actor_id,t.deleted_author_key,
-      p.workspace_id,t.project_id,to_jsonb(t) AS document FROM %s t JOIN app_data.projects p USING(project_id)',
+      p.workspace_id,t.project_id,to_jsonb(t) AS document FROM %s t LEFT JOIN app_data.projects p USING(project_id)',
       h.kind,h.family,h.id_column,h.actor_column,h.relation));
   END LOOP;
   EXECUTE 'CREATE TEMP VIEW history_0275 AS '||array_to_string(queries,' UNION ALL ');
@@ -26,34 +26,32 @@ END
 $columns$;
 
 CREATE TEMP TABLE changes_0275(relation oid,row_id uuid,author_key uuid NOT NULL,PRIMARY KEY(relation,row_id)) ON COMMIT DROP;
+-- Each history guard sees only an explicitly listed relation and its exact
+-- primary or unique request key. All other UPDATE and DELETE rules stay intact.
+CREATE TEMP TABLE guard_rows_0275 AS
+SELECT relation,id_column,actor_column,history_guard FROM history_relations_0275
+UNION ALL SELECT 'app_data.organization_memberships'::regclass,'organization_membership_id','app_user_id',
+  'app_private.protect_membership_history_v1()'::regprocedure;
 DO $guards$
-DECLARE guard regprocedure; original text; branch text;
+DECLARE guard regprocedure; r record; original text; branches text;
 BEGIN
-  FOREACH guard IN ARRAY ARRAY['app_private.protect_membership_history_v1()'::regprocedure,
-    'app_private.reject_management_report_history_mutation()'::regprocedure,
-    'app_private.reject_management_current_city_report_release_mutation()'::regprocedure] LOOP
+  FOR guard IN SELECT DISTINCT history_guard FROM guard_rows_0275 LOOP
     original:=pg_get_functiondef(guard);
-    branch:=$rule$
-  IF TG_OP='UPDATE' THEN
-    IF coalesce(to_jsonb(OLD)->>'app_user_id',to_jsonb(OLD)->>'created_by_app_user_id',to_jsonb(OLD)->>'requested_by_app_user_id') IS NOT NULL
-      AND coalesce(to_jsonb(NEW)->>'app_user_id',to_jsonb(NEW)->>'created_by_app_user_id',to_jsonb(NEW)->>'requested_by_app_user_id') IS NULL
+    branches:='';
+    FOR r IN SELECT * FROM guard_rows_0275 WHERE history_guard=guard ORDER BY relation::text LOOP
+      branches:=branches||format($rule$
+  IF TG_OP='UPDATE' AND TG_RELID=%1$L::regclass THEN
+    IF to_jsonb(OLD)->>%2$L IS NOT NULL AND to_jsonb(NEW)->>%2$L IS NULL
       AND to_jsonb(OLD)->>'deleted_author_key' IS NULL
-      AND (to_jsonb(OLD)-'app_user_id'-'created_by_app_user_id'-'requested_by_app_user_id'-'deleted_author_key')=
-          (to_jsonb(NEW)-'app_user_id'-'created_by_app_user_id'-'requested_by_app_user_id'-'deleted_author_key')
-      AND EXISTS (SELECT FROM pg_temp.changes_0275 x WHERE x.relation=TG_RELID AND x.row_id=
-        coalesce(to_jsonb(OLD)->>'organization_membership_id',to_jsonb(OLD)->>'snapshot_id',to_jsonb(OLD)->>'release_request_id',
-          to_jsonb(OLD)->>'replacement_request_id')::uuid AND x.author_key=(to_jsonb(NEW)->>'deleted_author_key')::uuid)
+      AND (to_jsonb(OLD)-%2$L-'deleted_author_key')=(to_jsonb(NEW)-%2$L-'deleted_author_key')
+      AND EXISTS (SELECT FROM pg_temp.changes_0275 x WHERE x.relation=TG_RELID
+        AND x.row_id=(to_jsonb(OLD)->>%3$L)::uuid AND x.author_key=(to_jsonb(NEW)->>'deleted_author_key')::uuid)
     THEN RETURN NEW; END IF;
   END IF;
-$rule$;
-    -- The auth tables contain organization_membership_id as a reference, not
-    -- the report row's own primary key. Only the actual membership guard
-    -- uses that ID. Each report has exactly one of the other primary keys.
-    IF guard<>'app_private.protect_membership_history_v1()'::regprocedure THEN
-      branch:=replace(branch,'to_jsonb(OLD)->>''organization_membership_id'',','');
-    END IF;
+$rule$,r.relation::text,r.actor_column,r.id_column);
+    END LOOP;
     IF length(original)-length(replace(original,E'\nBEGIN\n',''))<>7 THEN RAISE EXCEPTION '0275 guard drift: %',guard; END IF;
-    EXECUTE replace(original,E'\nBEGIN\n',E'\nBEGIN\n'||branch);
+    EXECUTE replace(original,E'\nBEGIN\n',E'\nBEGIN\n'||branches);
   END LOOP;
 END
 $guards$;
@@ -161,7 +159,11 @@ BEGIN
       AND a.document->>'delegated_release_request_id' IS NOT NULL
       AND NOT EXISTS (SELECT FROM delegated_with_source_0275 l WHERE l.attempt_relation=a.relation_id AND l.attempt_id=a.row_id AND l.valid_source))
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0275 inconsistent legacy report source'; END IF;
-  IF NOT EXISTS (SELECT FROM app_data.organization_memberships WHERE app_user_id=actor) THEN RETURN 0; END IF;
+  IF NOT EXISTS (SELECT FROM app_data.organization_memberships WHERE app_user_id=actor) THEN
+    IF EXISTS (SELECT FROM history_0275 WHERE actor_id=actor)
+    THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0275 inconsistent legacy report source'; END IF;
+    RETURN 0;
+  END IF;
 
   WITH keys AS MATERIALIZED (
     SELECT organization_workspace_id,gen_random_uuid() AS author_key
@@ -184,6 +186,7 @@ BEGIN
     total:=total+affected;
   END LOOP;
   IF total<>(SELECT count(*) FROM changes_0275)
+    OR EXISTS (SELECT FROM history_0275 WHERE actor_id=actor)
     OR EXISTS (SELECT FROM history_0275 a JOIN changes_0275 x ON x.relation=a.relation_id AND x.row_id=a.row_id
       WHERE a.actor_id IS NOT NULL OR a.deleted_author_key IS DISTINCT FROM x.author_key)
     OR EXISTS (SELECT FROM authorization_0275 a WHERE a.deleted_author_key IS NOT NULL AND (a.valid_source AND a.ended) IS NOT TRUE)
