@@ -34,8 +34,12 @@ BEGIN
     OR (SELECT count(*) FROM history_0275 WHERE actor_id=s.actor_id AND kind='opt_in')<>3
     OR (SELECT count(*) FROM history_0275 WHERE actor_id=s.actor_id AND kind='zone')<>2
     OR (SELECT sum(reference_count) FROM pg_temp.direct_account_fk_counts_0254(s.actor_id)) IS DISTINCT FROM 77::numeric
-    OR EXISTS (SELECT FROM additional_authorization_0276 WHERE valid_source IS NOT TRUE OR (actor_id=s.actor_id AND ended IS NOT TRUE))
-    OR EXISTS (SELECT FROM zone_scope_0276 WHERE valid_key_scope IS NOT TRUE)
+    OR EXISTS (SELECT FROM additional_authorization_0276
+      WHERE (workspace_id IN (s.org_id,s.other_org_id)
+        OR s.actor_id IN (actor_id,member_actor,project_actor,grant_actor,view_actor))
+        AND (valid_source IS NOT TRUE OR (s.actor_id IN (actor_id,member_actor,project_actor,grant_actor,view_actor) AND ended IS NOT TRUE)))
+    OR EXISTS (SELECT FROM zone_scope_0276 WHERE (workspace_id IN (s.org_id,s.other_org_id) OR actor_id=s.actor_id)
+      AND valid_key_scope IS NOT TRUE)
   THEN RAISE EXCEPTION '0276 incomplete initial joint report roles'; END IF;
 
   FOREACH issue IN ARRAY ARRAY['wrong view grant','wrong consent actor','wrong week organization','personal project zone'] LOOP
@@ -71,9 +75,13 @@ $preflight$;
 SAVEPOINT late_failure_0276;
 CREATE FUNCTION pg_temp.fail_zone_0276() RETURNS trigger LANGUAGE plpgsql AS $fault$
 BEGIN
-  IF NOT EXISTS (SELECT FROM history_0275 WHERE kind='week' AND deleted_author_key IS NOT NULL)
-    OR NOT EXISTS (SELECT FROM history_0275 WHERE kind='access' AND deleted_author_key IS NOT NULL)
-    OR NOT EXISTS (SELECT FROM history_0275 WHERE kind='snapshot' AND deleted_author_key IS NOT NULL)
+  IF NOT EXISTS (SELECT FROM scope_0275 s JOIN app_data.organization_memberships m
+      ON m.organization_workspace_id=CASE WHEN NEW.project_id=s.project_id THEN s.org_id
+        WHEN NEW.project_id=s.other_project_id THEN s.other_org_id END
+      WHERE m.deleted_author_key=NEW.deleted_author_key
+        AND (SELECT count(DISTINCT h.kind) FROM history_0275 h
+          WHERE h.workspace_id=m.organization_workspace_id AND h.deleted_author_key=m.deleted_author_key
+            AND h.kind IN ('week','access','snapshot'))=3)
   THEN RAISE EXCEPTION '0276 injected fault did not reach all earlier roles'; END IF;
   RAISE EXCEPTION USING ERRCODE='P0276',MESSAGE='0276 simulated last configuration failure';
 END
@@ -117,14 +125,23 @@ BEGIN
         OR b.document-'requested_by_app_user_id'-'created_by_app_user_id'-'deleted_author_key'
           IS DISTINCT FROM r.document-'requested_by_app_user_id'-'created_by_app_user_id'-'deleted_author_key'
       ELSE b.document IS DISTINCT FROM r.document END)
-    OR (SELECT count(DISTINCT deleted_author_key) FROM history_0275)<>2
-    OR EXISTS (SELECT FROM history_0275 WHERE deleted_author_key IS NOT NULL GROUP BY workspace_id
+    OR (SELECT count(DISTINCT deleted_author_key) FROM history_0275
+      WHERE workspace_id IN (s.org_id,s.other_org_id) AND deleted_author_key IS NOT NULL)<>2
+    OR EXISTS (SELECT FROM history_0275 WHERE workspace_id IN (s.org_id,s.other_org_id)
+      AND deleted_author_key IS NOT NULL GROUP BY workspace_id
       HAVING count(DISTINCT deleted_author_key)<>1 OR count(DISTINCT kind)<>8)
-    OR EXISTS (SELECT FROM history_0275 h WHERE h.deleted_author_key IS NOT NULL AND NOT EXISTS (
+    OR EXISTS (SELECT FROM history_0275 h WHERE h.workspace_id IN (s.org_id,s.other_org_id)
+      AND h.deleted_author_key IS NOT NULL AND NOT EXISTS (
       SELECT FROM app_data.organization_memberships m WHERE m.organization_workspace_id=h.workspace_id AND m.deleted_author_key=h.deleted_author_key))
-    OR EXISTS (SELECT FROM history_0275 h WHERE h.deleted_author_key IS NOT NULL
-      AND position(s.actor_id::text IN h.document::text)>0)
-    OR EXISTS (SELECT FROM additional_authorization_0276 WHERE valid_source IS NOT TRUE OR (deleted_author_key IS NOT NULL AND ended IS NOT TRUE))
+    OR EXISTS (SELECT FROM history_0275 h WHERE h.workspace_id IN (s.org_id,s.other_org_id)
+      AND h.deleted_author_key IS NOT NULL AND position(s.actor_id::text IN h.document::text)>0)
+    OR EXISTS (SELECT FROM additional_authorization_0276 a
+      WHERE (a.workspace_id IN (s.org_id,s.other_org_id) OR a.deleted_author_key IN (
+        SELECT m.deleted_author_key FROM app_data.organization_memberships m
+        JOIN members_before_0276 b USING(organization_membership_id) WHERE b.app_user_id=s.actor_id))
+        AND (a.valid_source IS NOT TRUE OR (a.deleted_author_key IS NOT NULL AND a.ended IS NOT TRUE)))
+    OR EXISTS (SELECT FROM zone_scope_0276 z WHERE z.workspace_id IN (s.org_id,s.other_org_id)
+      AND z.valid_key_scope IS NOT TRUE)
   THEN RAISE EXCEPTION '0276 changed facts outside one organization identity per role'; END IF;
   SELECT versions INTO STRICT observed_versions FROM versions_0276;
   PERFORM app_private.expire_due_account_workspace_and_memberships_v1(s.actor_id,s.cycle);

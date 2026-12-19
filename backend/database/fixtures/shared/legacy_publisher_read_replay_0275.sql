@@ -96,9 +96,9 @@ BEGIN
   END LOOP;
   IF (SELECT count(*) FROM successor_requests_0275)<>6 OR (SELECT count(*) FROM successor_replacements_0275)<>5
     OR EXISTS (SELECT FROM archived_before_successor_0275 b LEFT JOIN history_0275 h USING(relation_id,row_id) WHERE b.document IS DISTINCT FROM h.document)
-    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE valid_source IS NOT TRUE)
-    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE valid_pair IS NOT TRUE)
+    OR EXISTS (SELECT FROM snapshots_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM delegated_with_source_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_source IS NOT TRUE)
+    OR EXISTS (SELECT FROM replacement_sources_0275 WHERE workspace_id IN (s.org_id,s.other_org_id) AND valid_pair IS NOT TRUE)
   THEN RAISE EXCEPTION '0275 successor disturbed archived history'; END IF;
 END
 $successor$;

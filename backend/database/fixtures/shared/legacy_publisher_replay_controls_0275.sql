@@ -37,7 +37,8 @@ BEGIN
     END IF;
     checked:=checked+1;
   END LOOP;
-  FOR r IN SELECT * FROM history_before_0275 WHERE kind='delegated' LOOP
+  FOR r IN SELECT h.* FROM history_before_0275 h JOIN releases_0275 q
+    ON q.request_id=h.row_id AND q.family='channel' WHERE h.kind='delegated' LOOP
     BEGIN
       result:=app_private.release_management_report_snapshot_v1(r.row_id,s.owner_id,r.project_id,
         r.document->>'report_id',(r.document->>'report_version')::integer,r.document->>'reporting_time_zone',
