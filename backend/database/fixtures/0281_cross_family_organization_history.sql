@@ -54,6 +54,17 @@ CREATE TEMP TABLE other_context_0226 AS
 SELECT w.workspace_id,p.project_id FROM app_data.workspaces w JOIN app_data.projects p USING(workspace_id)
 JOIN actor_0226 a ON a.other_id=w.personal_owner_app_user_id WHERE w.workspace_kind='personal' AND p.is_personal_default;
 \ir shared/followup_roles_data_0277.sql
+-- Keep the synthetic follow-up defaults inside the same historical member
+-- intervals even when the fixture ends memberships at transaction time.
+SET LOCAL session_replication_role=replica;
+UPDATE app_data.promotion_target_stage_aliases SET updated_at=now()-interval '45 minutes'
+WHERE project_id IN (SELECT project_id FROM samples_0277);
+UPDATE app_data.promotion_target_retention_policies SET updated_at=now()-interval '100 minutes'
+WHERE workspace_id IN (SELECT workspace_id FROM samples_0277);
+UPDATE app_data.promotion_target_retention_events SET occurred_at=now()-interval '50 minutes',
+  review_due_at=now()-interval '50 minutes'+interval '30 days'
+WHERE workspace_id IN (SELECT workspace_id FROM samples_0277) AND event_type='renewed';
+SET LOCAL session_replication_role=origin;
 
 \if :{?seed_0226_cross_family}
 DO $prior$

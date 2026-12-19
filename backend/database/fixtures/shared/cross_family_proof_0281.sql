@@ -13,7 +13,8 @@ BEGIN
   SELECT * INTO STRICT s FROM scope_0275;
   SELECT * INTO STRICT contact FROM contacts_seed_0281 c WHERE c.author_id=a.app_user_id AND c.project_id=s.project_id
     AND c.period_key='current_period' AND c.ordinal=1;
-  FOREACH issue IN ARRAY ARRAY['wrong feed project','wrong feed actor','editor outside interval','wrong follow-up receipt','wrong report grant','wrong export grant'] LOOP
+  FOREACH issue IN ARRAY ARRAY['wrong feed project','wrong feed actor','wrong first editor','editor outside interval',
+    'follow-up outside interval','wrong follow-up receipt','wrong report grant','wrong export grant'] LOOP
     BEGIN
       SET LOCAL session_replication_role=replica;
       expected:='0281 inconsistent or unproved contact source';
@@ -22,9 +23,23 @@ BEGIN
           UPDATE app_data.change_feed SET project_id=s.other_project_id WHERE aggregate_id=contact.contact_id;
         WHEN 'wrong feed actor' THEN
           UPDATE app_data.change_feed SET app_user_id=a.other_id WHERE aggregate_id=contact.contact_id;
+        WHEN 'wrong first editor' THEN
+          UPDATE app_data.contact_revisions SET revised_by_app_user_id=a.app_user_id
+          WHERE revision_number=1 AND contact_id=(
+            SELECT c.contact_id FROM contacts_seed_0281 c
+            WHERE c.author_id=a.other_id AND c.project_id=s.project_id LIMIT 1);
         WHEN 'editor outside interval' THEN
-          UPDATE app_data.contact_revisions SET revised_at_utc=now()-interval '10 days'
+          UPDATE app_data.contact_revisions SET revised_at_utc=(
+            SELECT min(active_from_utc)-interval '1 second' FROM app_data.organization_memberships
+            WHERE app_user_id=a.app_user_id AND organization_workspace_id=a.org_id)
           WHERE contact_id=(SELECT contact_id FROM editor_controls_0281 WHERE editor_id=a.app_user_id) AND revision_number=2;
+        WHEN 'follow-up outside interval' THEN
+          expected:='0281 follow-up role outside member interval';
+          UPDATE app_data.promotion_target_access_events SET occurred_at=(
+            SELECT min(active_from_utc)-interval '1 second' FROM app_data.organization_memberships
+            WHERE app_user_id=a.app_user_id AND organization_workspace_id=a.org_id)
+          WHERE workspace_id=a.org_id AND actor_app_user_id=a.app_user_id;
+          IF NOT FOUND THEN RAISE EXCEPTION '0281 no synthetic access event for period fault'; END IF;
         WHEN 'wrong follow-up receipt' THEN
           expected:='0277 inconsistent follow-up source';
           UPDATE app_data.promotion_target_creation_requests SET actor_app_user_id=a.other_id,request_id='0281-wrong-creation'

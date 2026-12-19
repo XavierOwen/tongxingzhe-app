@@ -80,6 +80,22 @@ UNION ALL SELECT 'feed',f.tableoid,jsonb_build_object('cursor_token',f.cursor_to
 FROM app_data.change_feed f;
 CREATE TEMP TABLE contact_before_0281 AS TABLE contact_roles_0281;
 
+-- These synthetic organization follow-up facts have business timestamps but
+-- no independent organization follow-up capability record.
+CREATE TEMP VIEW followup_periods_0281 AS
+SELECT r.*,(CASE
+  WHEN r.relation_id='app_data.promotion_target_assignments'::regclass THEN r.document->>'assigned_at'
+  WHEN r.relation_id='app_data.promotion_target_project_relationships'::regclass AND r.actor_column='established_by_app_user_id'
+    THEN r.document->>'established_at'
+  WHEN r.actor_column='resolved_by_app_user_id' THEN r.document->>'resolved_at'
+  WHEN r.actor_column='changed_by_app_user_id' THEN r.document->>'changed_at'
+  WHEN r.actor_column='updated_by_app_user_id' THEN r.document->>'updated_at'
+  WHEN r.actor_column IN ('created_by_app_user_id','actor_app_user_id') AND r.document ? 'created_at'
+    THEN r.document->>'created_at'
+  ELSE r.document->>'occurred_at'
+END)::timestamptz AS role_at
+FROM role_rows_0277 r;
+
 CREATE TEMP VIEW organization_roles_0281 AS
 SELECT 'contact'::text AS family,role,relation_id,row_key,workspace_id,actor_id,deleted_key FROM contact_roles_0281
 UNION ALL SELECT 'followup',actor_column,relation_id,row_key,workspace_id,actor_id,deleted_key FROM role_rows_0277
@@ -145,7 +161,8 @@ BEGIN
           AND tstzrange(m.active_from_utc,m.inactive_from_utc,'[)') @> r.event_time
           AND tstzrange(pm.active_from_utc,pm.inactive_from_utc,'[)') @> r.event_time)))
     OR EXISTS (SELECT FROM app_data.contacts c LEFT JOIN app_data.contact_revisions v ON (v.contact_id,v.revision_number)=(c.contact_id,1)
-      WHERE c.app_user_id=actor AND (v.revised_by_app_user_id IS DISTINCT FROM actor OR v.revision_kind IS DISTINCT FROM 'submitted'))
+      WHERE (c.app_user_id=actor OR v.revised_by_app_user_id=actor)
+        AND (v.revised_by_app_user_id IS DISTINCT FROM c.app_user_id OR v.revision_kind IS DISTINCT FROM 'submitted'))
     OR EXISTS (SELECT FROM app_data.contact_revisions v JOIN app_data.contacts c USING(contact_id)
       WHERE v.revised_by_app_user_id=actor AND (v.revision_number>c.current_revision OR NOT EXISTS (
         SELECT FROM app_data.contact_revisions first WHERE first.contact_id=c.contact_id AND first.revision_number=1)))
@@ -162,6 +179,12 @@ BEGIN
     OR EXISTS (SELECT FROM app_data.contact_audit_events e LEFT JOIN app_data.contacts c USING(contact_id)
       WHERE e.app_user_id=actor OR c.app_user_id=actor)
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0281 inconsistent or unproved contact source'; END IF;
+
+  IF EXISTS (SELECT FROM followup_periods_0281 r WHERE r.actor_id=actor
+    AND (r.role_at IS NULL OR NOT EXISTS (SELECT FROM app_data.organization_memberships m
+      WHERE m.app_user_id=actor AND m.organization_workspace_id=r.workspace_id
+        AND tstzrange(m.active_from_utc,m.inactive_from_utc,'[)') @> r.role_at)))
+  THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0281 follow-up role outside member interval'; END IF;
 
   INSERT INTO affected_roles_0281 SELECT family,role,relation_id,row_key,workspace_id FROM organization_roles_0281 WHERE actor_id=actor;
   INSERT INTO keys_0281 SELECT actor,organization_workspace_id,gen_random_uuid()
