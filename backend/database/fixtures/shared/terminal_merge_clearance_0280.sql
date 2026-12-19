@@ -170,7 +170,16 @@ BEGIN
     LEFT JOIN app_data.promotion_targets t ON t.promotion_target_id=l.promotion_target_id
     WHERE ((c.app_user_id,c.workspace_id)=(actor,t.workspace_id) AND c.workspace_id=ANY(workspaces) AND c.project_id=ANY(projects)
       AND p.workspace_id=c.workspace_id AND t.created_by_app_user_id=actor AND v.revised_by_app_user_id=actor
-      AND pg_temp.bound_member_0280(l.merge_generation_id,l.promotion_target_id,c.workspace_id,generations)) IS NOT TRUE)
+      AND pg_temp.bound_member_0280(l.merge_generation_id,l.promotion_target_id,c.workspace_id,generations)
+      AND (SELECT count(*)=1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v.snapshot->'targetLinks')='array'
+        THEN v.snapshot->'targetLinks' ELSE '[]'::jsonb END) link
+        WHERE link->>'targetId'=l.promotion_target_id::text)
+      AND (SELECT count(*)=1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v.snapshot->'targetLinks')='array'
+        THEN v.snapshot->'targetLinks' ELSE '[]'::jsonb END) link
+        WHERE link @> jsonb_build_object('targetId',l.promotion_target_id,'targetType',t.target_type,
+          'responseLevel',l.response_level,'followUpConsent',l.follow_up_consent,
+          'institutionRepresentativeConfirmed',l.institution_representative_confirmed,'confirmStageZero',l.confirmed_project_entry))
+      ) IS NOT TRUE)
     OR EXISTS (SELECT FROM project_groups_0280 b
       LEFT JOIN app_data.promotion_target_project_relationships p ON (p.promotion_target_id,p.project_id)=(b.target_id,b.project_id)
       LEFT JOIN app_data.projects j ON j.project_id=b.project_id LEFT JOIN app_data.promotion_targets t ON t.promotion_target_id=b.target_id

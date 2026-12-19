@@ -62,7 +62,7 @@ BEGIN
   THEN RAISE EXCEPTION '0280 active merge rejection changed state'; END IF;
 
   FOREACH issue IN ARRAY ARRAY['foreign member','wrong activation source','missing activation audit','bad contact purge','pending payload restored',
-    'wrong dispatch child','bound projection updater','unconsumed preview','wrong institution binding','missing end'] LOOP
+    'wrong dispatch child','wrong same generation link','bound projection updater','unconsumed preview','wrong institution binding','missing end'] LOOP
     BEGIN
       SET LOCAL session_replication_role=replica;
       expected:='0280 inconsistent terminal merge source';
@@ -86,6 +86,11 @@ BEGIN
           expected:='0280 inconsistent dispatch source';
           UPDATE app_private.personal_target_expiry_dispatch_units_v1 SET child_request_id=gen_random_uuid()
           WHERE actor_app_user_id=a.app_user_id AND generation_id=m.generation_id;
+        WHEN 'wrong same generation link' THEN
+          expected:='0280 inconsistent bound personal facts';
+          UPDATE app_data.contact_target_links SET promotion_target_id=m.second_target
+          WHERE merge_generation_id=m.generation_id AND promotion_target_id=m.first_target;
+          IF NOT FOUND THEN RAISE EXCEPTION '0280 missing original bound link'; END IF;
         WHEN 'bound projection updater' THEN
           expected:='0280 inconsistent bound personal facts';
           UPDATE app_data.promotion_target_project_relationships SET updated_by_app_user_id=b.app_user_id WHERE merge_generation_id=m.generation_id;
