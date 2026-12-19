@@ -1,9 +1,13 @@
 -- Hypothetical only. Keep one organization key per deleted actor and an
 -- independent field for each role on a multi-role row.
 SAVEPOINT transition_0277;
+\if :{?shared_membership_0281}
+-- The report candidate already installed the common member representation.
+\else
 ALTER TABLE app_data.organization_memberships
   ADD COLUMN deleted_author_key uuid, ALTER COLUMN app_user_id DROP NOT NULL,
   ADD CHECK (num_nonnulls(app_user_id,deleted_author_key)=1 AND (deleted_author_key IS NULL OR inactive_from_utc IS NOT NULL));
+\endif
 
 -- The original creation request has actor in its primary key. Its target ID
 -- was already unique and non-null; use that stable key in this experiment
