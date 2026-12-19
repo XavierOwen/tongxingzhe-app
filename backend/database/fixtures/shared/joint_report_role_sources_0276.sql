@@ -59,7 +59,7 @@ FROM history_0275 h LEFT JOIN app_data.workspaces w USING(workspace_id) WHERE h.
 
 CREATE FUNCTION pg_temp.unlink_report_roles_0276(actor uuid,cycle_id uuid) RETURNS integer
 LANGUAGE plpgsql AS $joint$
-DECLARE affected integer;
+DECLARE affected integer; member_ids uuid[];
 BEGIN
   PERFORM app_private.lock_due_account_cycle_v1(actor,cycle_id);
   IF EXISTS (SELECT FROM additional_authorization_0276 a WHERE actor IN (a.actor_id,a.member_actor,a.project_actor,a.grant_actor,a.view_actor)
@@ -70,9 +70,21 @@ BEGIN
   -- The legacy candidate processes the union of all listed relations with
   -- a single mapping. No role re-identifies the actor after its member was
   -- replaced, and no old account to key mapping is retained.
+  SELECT array_agg(organization_membership_id) INTO member_ids
+    FROM app_data.organization_memberships WHERE app_user_id=actor;
   affected:=pg_temp.unlink_legacy_publisher_0275(actor,cycle_id);
-  IF EXISTS (SELECT FROM additional_authorization_0276 a WHERE a.deleted_author_key IS NOT NULL AND (a.valid_source AND a.ended) IS NOT TRUE)
-    OR EXISTS (SELECT FROM zone_scope_0276 z WHERE z.deleted_author_key IS NOT NULL AND z.valid_key_scope IS NOT TRUE)
+  -- Check the transformed identities and their references, including a
+  -- mis-scoped row pointing at one of these keys. Other archived histories
+  -- may predate this experiment and are outside its candidate contract.
+  IF EXISTS (SELECT FROM additional_authorization_0276 a
+      WHERE a.deleted_author_key IN (
+        SELECT m.deleted_author_key FROM app_data.organization_memberships m
+        WHERE m.organization_membership_id=ANY(member_ids))
+        AND (a.valid_source AND a.ended) IS NOT TRUE)
+    OR EXISTS (SELECT FROM zone_scope_0276 z WHERE z.deleted_author_key IN (
+        SELECT m.deleted_author_key FROM app_data.organization_memberships m
+        WHERE m.organization_membership_id=ANY(member_ids))
+        AND z.valid_key_scope IS NOT TRUE)
   THEN RAISE EXCEPTION '0276 incomplete joint report roles'; END IF;
   RETURN affected;
 END

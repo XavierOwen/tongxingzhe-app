@@ -55,7 +55,7 @@ BEGIN
 
   -- Existing requests made by the continuing configuration owner still
   -- replay their own version, even after the other member's later edits.
-  FOR q IN SELECT * FROM history_before_0275 WHERE actor_id=s.owner_id AND kind IN ('zone','opt_in') LOOP
+  FOR q IN SELECT * FROM history_before_0275 WHERE actor_id=s.owner_id AND project_id IN (s.project_id,s.other_project_id) AND kind IN ('zone','opt_in') LOOP
     IF q.kind='zone' THEN
       result:=app_private.configure_project_reporting_time_zone_v1(q.row_id,s.owner_id,q.project_id,
         (q.document->>'expected_version')::int,q.document->>'reporting_time_zone',(q.document->>'requested_at_utc')::timestamptz);
