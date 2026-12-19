@@ -1,6 +1,23 @@
 -- Synthetic only. The caller owns the transaction, expiry and any upgrade boundary.
 SAVEPOINT seed_0275;
+\if :{?seed_cross_family_0281}
+\if :{?seed_0226_legacy_publisher}
+\else
+\ir cross_family_owner_clock_0284.sql
+\endif
+\endif
 CREATE TEMP TABLE proof AS SELECT pg_temp.fixture_0164_seed('0275-'||gen_random_uuid()) AS context;
+\if :{?seed_cross_family_0281}
+\if :{?seed_0226_legacy_publisher}
+\else
+DO $restore$ DECLARE original text;
+BEGIN
+  FOR original IN SELECT definition FROM owner_clock_0284 LOOP EXECUTE original; END LOOP;
+  IF EXISTS (SELECT FROM owner_clock_0284 WHERE pg_get_functiondef(oid) IS DISTINCT FROM definition)
+  THEN RAISE EXCEPTION '0284 initial owner clock definitions did not return'; END IF;
+END $restore$;
+\endif
+\endif
 \ir report_sources_0237.sql
 
 CREATE TEMP TABLE scope_0275 AS

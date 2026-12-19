@@ -185,6 +185,8 @@ SAVEPOINT continuing_report_reads_0281;
 SELECT pg_temp.check_reads_0275(false);
 ROLLBACK TO continuing_report_reads_0281;
 
+\ir consecutive_authors_0284.sql
+
 -- The same continuing member publishes subsequent calendars while the
 -- deleted contact authors participate through the exact organization keys.
 CREATE TEMP TABLE successor_week_0281(family text,project_id uuid,request_id uuid,receipt jsonb);
