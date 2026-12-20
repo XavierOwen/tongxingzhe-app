@@ -1,6 +1,8 @@
 -- Caller owns the transaction. Two independent, fully confirmed personal merges.
 \set ON_ERROR_STOP on
-\if :{?combined_personal_0285}
+\if :{?mixed_reuse_0290}
+-- The caller supplies the same root shape, including a third independent account.
+\elif :{?combined_personal_0285}
 CREATE TEMP TABLE scope_0283 AS
 SELECT *, 'https://synthetic-0280.example.test'::text AS issuer FROM scope_0280 WHERE label IN ('due','control');
 \else
@@ -149,12 +151,12 @@ END
 $native_children$;
 
 DO $verify$
-DECLARE m record; s record; replay timestamptz;
+DECLARE m record; s record; replay timestamptz; sample_count integer:=CASE WHEN EXISTS (SELECT FROM scope_0283 WHERE label='stale') THEN 3 ELSE 2 END;
 BEGIN
-  IF (SELECT count(*) FROM merge_0283)<>2 OR (SELECT count(*) FROM pending_0283)<>4
-    OR (SELECT count(*) FROM children_0283 WHERE kind='mixed')<>2
-    OR (SELECT count(*) FROM children_0283 WHERE kind='entry')<>2
-    OR (SELECT count(*) FROM children_0283 WHERE kind='origin')<>2
+  IF (SELECT count(*) FROM merge_0283)<>sample_count OR (SELECT count(*) FROM pending_0283)<>sample_count*2
+    OR (SELECT count(*) FROM children_0283 WHERE kind='mixed')<>sample_count
+    OR (SELECT count(*) FROM children_0283 WHERE kind='entry')<>sample_count
+    OR (SELECT count(*) FROM children_0283 WHERE kind='origin')<>sample_count
   THEN RAISE EXCEPTION '0283 missing confirmation children'; END IF;
   FOR m IN SELECT * FROM merge_0283 LOOP
     SELECT * INTO STRICT s FROM scope_0283 WHERE label=m.label;

@@ -1,6 +1,10 @@
 -- Reuse the common independent roots, then select the three direct contracts.
 -- The mixed-v2 path and incompatible receipt families are excluded.
+\if :{?mixed_reuse_0290}
+-- The caller has already loaded and preserved the mixed source views.
+\else
 \ir confirmed_split_sources_0283.sql
+\endif
 
 CREATE OR REPLACE TEMP VIEW confirmed_generations_0283 AS
 SELECT g.generation_id,g.created_by_app_user_id AS actor_id,g.workspace_id,g.target_ids,g.target_type,
