@@ -117,3 +117,21 @@ psql -X -v ON_ERROR_STOP=1 -v seed_0226_direct_split=1 "$TEST_DATABASE_URL" -f "
 # 可丢弃的已提交合成历史库应用0227之后。
 psql -X -v ON_ERROR_STOP=1 -v check_0226_direct_split=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 同一对象参与先后两个合并代次
+
+[0289](../../backend/database/fixtures/0289_reused_target_account_expiry.sql)使用真实入口，在 A、B、C 各自的个人空间先激活 T0 与 T1，通过单类接触确认成功结束，再将同一 T0 与 T2 重新激活，写入一条新的已知来源接触，最后直接结束第二代。A、B 的原接触确认现存证明在再次激活、写入接触和第二代结束之后仍然有效，第一代的八项已知事实清单与原结束凭据保持一致。第二代也有真实非空清单及原结束凭据。
+
+C 在第二代另通过真实关系更新入口把 T0 的项目关系从修订 2 推进至修订 3。第一代的清单仍有八项，其中项目关系的现行修订及更新时间改变。关系头保留第一代绑定，新修订属于第二代，原不可变修订、接触和确认凭据原样保留。原直接接触确认的现存证明在该业务动作之后失效。该账号在申请删除前仍能精确重放两个代次的原请求，后续限定期满候选仍整批拒绝。旧请求重放成功无法证明当前事实满足旧确认条件。
+
+原 0285 候选拒绝共享代次成员的情况。在 A 的两个直接合同均有有效证明时，[0286 的原来源及清除候选](../../backend/database/fixtures/shared/direct_split_sources_0286.sql)无需修改即可核验同一目标关联的两代次与全部接触链接、项目关系及修订，并完成真实个人账号期满。故意把第二代的真实接触链接错指向同样包含该对象的第一代，仍然会被拒绝，说明只核对成员是否存在不足以验证链接归属。最后的实际工作区删除失败也恢复两代历史。
+
+成功后 A 的账号期满重放，B 的同号激活和拆分重放均保持应用业务行内容及行版本；C 及其它历史不变。整个候选和结构随事务回滚。PG16 当前库和先提交上述三账号两代真实合成历史再应用 0227 的旧库均通过。结论限于本次两种直接结束合同及证明仍有效的共享对象。混合确认或保留到期共同复用对象、后续业务修改使现存证明失效的历史，以及长期审计留存仍待审定。
+
+```bash
+fixture=backend/database/fixtures/0289_reused_target_account_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_reused_target=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 可丢弃的已提交合成历史库应用0227之后。
+psql -X -v ON_ERROR_STOP=1 -v check_0226_reused_target=1 "$TEST_DATABASE_URL" -f "$fixture"
+```
