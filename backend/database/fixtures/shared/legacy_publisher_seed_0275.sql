@@ -69,6 +69,10 @@ SELECT gen_random_uuid(),pm.project_membership_id,'export_management_reports',no
 FROM app_data.project_memberships pm JOIN app_data.organization_memberships m USING(organization_membership_id)
 JOIN scope_0275 s ON s.owner_id=m.app_user_id AND s.project_id=pm.project_id;
 
+\if :{?seed_cross_family_0281}
+\ir cross_family_contact_seed_0281.sql
+\endif
+
 -- A fresh single transaction later ends membership at transaction_timestamp().
 -- Advance a synthetic resolver clock for each real release and declaration.
 -- A real pre-upgrade seed instead uses the unmodified wall clock.
