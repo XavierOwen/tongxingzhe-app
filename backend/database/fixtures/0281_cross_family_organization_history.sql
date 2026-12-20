@@ -22,6 +22,9 @@ CREATE TEMP TABLE contact_projects_0281 AS TABLE public.fixture_0281_contact_pro
 CREATE TEMP TABLE contacts_seed_0281 AS TABLE public.fixture_0281_contacts;
 CREATE TEMP TABLE third_actor_0281 AS TABLE public.fixture_0281_third;
 CREATE TEMP TABLE editor_controls_0281 AS TABLE public.fixture_0281_editors;
+\if :{?atomic_account_0288}
+\ir shared/atomic_account_scope_0288.sql
+\endif
 DO $upgrade$
 BEGIN
   IF (SELECT max(version) FROM app_migrations.schema_migrations) IS DISTINCT FROM '0227_coordinate_account_expiry'
@@ -65,6 +68,10 @@ UPDATE app_data.promotion_target_retention_events SET occurred_at=now()-interval
   review_due_at=now()-interval '50 minutes'+interval '30 days'
 WHERE workspace_id IN (SELECT workspace_id FROM samples_0277) AND event_type='renewed';
 SET LOCAL session_replication_role=origin;
+
+\if :{?atomic_account_0288}
+\ir shared/atomic_account_seed_0288.sql
+\endif
 
 \if :{?seed_0226_cross_family}
 DO $prior$
@@ -121,6 +128,8 @@ WHERE deletion_request_id=(SELECT cycle FROM scope_0275);
 UPDATE app_private.account_deletion_request_claims SET effective_at_utc=now()-interval '720 hours',purge_after_utc=now()
 WHERE request_id=(SELECT cycle FROM scope_0275);
 SET LOCAL session_replication_role=origin;
+\if :{?atomic_account_0288}
+\else
 SELECT app_private.expire_due_account_workspace_and_memberships_v1(actor_id,cycle) FROM scope_0275;
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $expiry$
@@ -132,6 +141,7 @@ BEGIN
   THEN RAISE EXCEPTION '0281 real expiry changed organization data'; END IF;
 END
 $expiry$;
+\endif
 CREATE TEMP TABLE facts_before_0281 AS SELECT pg_temp.fixture_database_state() AS state;
 
 SAVEPOINT candidate_0281;
@@ -142,9 +152,23 @@ SAVEPOINT candidate_0281;
 \unset shared_membership_0281
 \ir shared/author_transition_0232.sql
 \ir shared/cross_family_transition_0281.sql
+\if :{?atomic_account_0288}
+\ir shared/atomic_account_proof_0288.sql
+\else
 \ir shared/cross_family_proof_0281.sql
+\endif
 \ir shared/cross_family_purge_0281.sql
 ROLLBACK TO candidate_0281;
+\if :{?atomic_account_0288}
+DO $candidate_scope$
+BEGIN
+  IF to_regprocedure('pg_temp.expire_account_0288(uuid,uuid)') IS NOT NULL
+    OR to_regclass('pg_temp.keys_0281') IS NOT NULL
+    OR to_regclass('pg_temp.completion_0288') IS NOT NULL
+  THEN RAISE EXCEPTION '0288 temporary coordinator or mapping survived candidate rollback'; END IF;
+END
+$candidate_scope$;
+\endif
 DO $rollback$
 BEGIN
   IF EXISTS (TABLE schema_before_0276 EXCEPT TABLE schema_0276)

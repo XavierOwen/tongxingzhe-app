@@ -17,6 +17,8 @@ CREATE TEMP TABLE members_before_0281 AS TABLE app_data.organization_memberships
 -- Independent candidates cannot simply be run one after the other.
 -- Report retirement removes the member prerequisite for follow-up, while
 -- the original contact candidate independently samples a different key.
+\if :{?atomic_account_0288}
+\else
 DO $separate$
 DECLARE a record; saved jsonb:=(SELECT state FROM before_0281);
 BEGIN
@@ -37,6 +39,7 @@ BEGIN
   THEN RAISE EXCEPTION '0281 separate candidate rejection changed data'; END IF;
 END
 $separate$;
+\endif
 
 CREATE TEMP TABLE keys_0281(actor_id uuid,workspace_id uuid,author_key uuid NOT NULL UNIQUE,
   PRIMARY KEY(actor_id,workspace_id)) ON COMMIT DROP;

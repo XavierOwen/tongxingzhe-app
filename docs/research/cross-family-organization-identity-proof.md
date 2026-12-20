@@ -71,3 +71,23 @@ psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v seed_0226_cross_family=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v check_0226_cross_family=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 个人清除与组织历史转换的原子性
+
+[0288](../../backend/database/fixtures/0288_atomic_personal_organization_expiry.sql)沿用 0281 的 A、B 和两组织样本，再让两位账号通过真实命令各提交一条个人接触并修订一次、保存一份个人草稿。两人分别有三条原接受命令及其凭据。旧组织接触与跟进仍使用 0281 的合成导入事实，其组织实际 writer 未开放。
+
+[临时协调器](../../backend/database/fixtures/shared/atomic_account_proof_0288.sql)在同一次调用内先执行真实 0227，再调用原 0281 的组织历史转换。原 0227 的成员结束、草稿、个人接触及空间清除、治理凭据保持实际规则。随后按原成员、报告来源、跟进及接触角色证明完成共同键转换，A 在两组织分别取得独立随机键。实际个人接触修订作者被错配时，前一阶段拒绝且组织历史未换键；给原报告授权来源引入不一致时，后一阶段拒绝，已运行的个人清除和成员结束一起回滚。
+
+另一次故障在真实个人业务和凭据已经清除、五类原完成凭据已经写入、组织跟进及接触角色已经变更后触发，报告阶段也进入实际写入。该错误使整个调用恢复，原个人草稿和接触、成员区间、全部组织历史、完成凭据及临时映射均返回原状态。
+
+成功情况下 A 的个人空间已清除，两个组织的 2 条成员、74 条报告记录、33 条跟进行（37 个角色字段）、30 个接触作者、31 个修订者及 30 个 feed 作者完成去关联。B 的个人草稿、命令凭据、其他作者和独立历史完整保留，原报告计算不变，0109 可独立完成一个组织的期满终结。A 的完成凭据及候选重放保持原值与相关行版本，最终回滚恢复原结构和完整历史。
+
+当前 PG16、真实合成个人和组织历史先提交于 0226 再应用 0227，以及原 0281 定向回归均通过。这次实验证明同一数据库调用的原子性，正式运行入口、长期留存合同及真实跨会话锁序仍需独立审定。
+
+```bash
+fixture=backend/database/fixtures/0288_atomic_personal_organization_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_atomic_account=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 可丢弃的已提交合成历史库应用0227之后。
+psql -X -v ON_ERROR_STOP=1 -v check_0226_atomic_account=1 "$TEST_DATABASE_URL" -f "$fixture"
+```
