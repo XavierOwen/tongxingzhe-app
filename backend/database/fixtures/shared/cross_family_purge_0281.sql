@@ -32,55 +32,8 @@ BEGIN
 END
 $reject$;
 SELECT pg_temp.reject_purge_0281('organization purge report provenance mismatch');
-\ir joint_report_role_finalizer_0276.sql
-
--- The existing candidate finalizer still checks its original report
--- provenance. Add the independent same-organization ended key condition
--- across contact editor/author/feed and follow-up roles.
-DO $scope$
-DECLARE original text:=pg_get_functiondef('app_private.finalize_organization_purge_v1(uuid,uuid)'::regprocedure);
-  anchor constant text:='  UPDATE app_private.organization_deletion_current SET status=''purging''';
-  branch constant text:=$rule$
-  IF EXISTS (SELECT FROM pg_temp.organization_roles_0281 r
-    WHERE r.workspace_id=requested_organization_workspace_id AND r.deleted_key IS NOT NULL AND NOT EXISTS (
-      SELECT FROM app_data.organization_memberships m
-      WHERE m.organization_workspace_id=r.workspace_id AND m.app_user_id IS NULL AND m.deleted_author_key=r.deleted_key
-        AND m.inactive_from_utc<=now()))
-  THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0281 organization purge archived role scope mismatch'; END IF;
-  -- A first submission has the same author as the contact, including the
-  -- archived representation. Later revisions have independent editors.
-  IF EXISTS (SELECT FROM app_data.contacts c
-    LEFT JOIN app_data.contact_revisions v ON (v.contact_id,v.revision_number)=(c.contact_id,1)
-    WHERE c.workspace_id=requested_organization_workspace_id
-      AND (c.deleted_author_key IS NOT NULL OR v.deleted_editor_key IS NOT NULL)
-      AND (v.revision_kind IS DISTINCT FROM 'submitted'
-        OR (c.app_user_id,c.deleted_author_key) IS DISTINCT FROM (v.revised_by_app_user_id,v.deleted_editor_key)))
-  THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0281 organization purge first contact author mismatch'; END IF;
-  -- Check both roots. A nullable archived FK does not constrain live feeds,
-  -- and aggregate_id has no FK to the contact or its revision.
-  IF EXISTS (SELECT FROM app_data.change_feed f
-    LEFT JOIN app_data.contacts c ON c.contact_id=f.aggregate_id
-    LEFT JOIN app_data.projects p ON p.project_id=f.project_id
-    LEFT JOIN app_data.contact_revisions v ON (v.contact_id,v.revision_number)=(f.aggregate_id,f.revision_number)
-    LEFT JOIN app_data.contact_revisions first ON (first.contact_id,first.revision_number)=(f.aggregate_id,1)
-    WHERE (f.change_type IN ('contact.submitted','contact.revised','contact.voided') OR f.deleted_author_key IS NOT NULL)
-      AND (f.workspace_id=requested_organization_workspace_id OR c.workspace_id=requested_organization_workspace_id
-      OR p.workspace_id=requested_organization_workspace_id)
-      AND (c.contact_id IS NULL OR p.workspace_id IS DISTINCT FROM f.workspace_id
-        OR (f.workspace_id,f.project_id) IS DISTINCT FROM (c.workspace_id,c.project_id)
-        OR v.contact_id IS NULL OR f.revision_number>c.current_revision
-        OR (f.change_type='contact.submitted' AND (f.revision_number<>1 OR first.revision_kind IS DISTINCT FROM 'submitted'
-          OR (f.app_user_id,f.deleted_author_key) IS DISTINCT FROM (c.app_user_id,c.deleted_author_key)
-          OR (first.revised_by_app_user_id,first.deleted_editor_key) IS DISTINCT FROM (c.app_user_id,c.deleted_author_key)))
-        OR (f.deleted_author_key IS NOT NULL AND (f.change_type<>'contact.submitted' OR f.revision_number<>1))))
-  THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0281 organization purge contact feed mismatch'; END IF;
-$rule$;
-BEGIN
-  IF length(original)-length(replace(original,anchor,''))<>length(anchor)
-  THEN RAISE EXCEPTION '0281 finalizer anchor drift'; END IF;
-  EXECUTE replace(original,anchor,branch||anchor);
-END
-$scope$;
+\ir cross_family_finalizer_0281.sql
+\ir cross_family_followup_finalizer_0284.sql
 
 SAVEPOINT wrong_contact_key_0281;
 SET LOCAL session_replication_role=replica;
@@ -143,36 +96,7 @@ SET LOCAL session_replication_role=origin;
 SELECT pg_temp.reject_purge_0281('0281 organization purge contact feed mismatch');
 ROLLBACK TO foreign_feed_in_0281;
 
-CREATE TEMP VIEW surviving_0281 AS
-WITH member_rows AS (SELECT m.* FROM app_data.organization_memberships m JOIN scope_0275 s ON s.other_org_id=m.organization_workspace_id),
- project_members AS (SELECT p.* FROM app_data.project_memberships p JOIN member_rows USING(organization_membership_id))
-SELECT jsonb_build_array(
-  (SELECT to_jsonb(w) FROM app_data.workspaces w JOIN scope_0275 s ON s.other_org_id=w.workspace_id),
-  (SELECT jsonb_agg(m ORDER BY organization_membership_id) FROM member_rows m),
-  (SELECT jsonb_agg(p ORDER BY project_membership_id) FROM project_members p),
-  (SELECT jsonb_agg(g ORDER BY capability_grant_id) FROM app_data.management_report_capability_grants g JOIN project_members USING(project_membership_id)),
-  (SELECT jsonb_agg(o ORDER BY organization_owner_assignment_id) FROM app_data.organization_owner_assignments o JOIN member_rows USING(organization_membership_id)),
-  (SELECT jsonb_agg(h.document ORDER BY relation_id,row_id) FROM history_0275 h JOIN scope_0275 s ON s.other_org_id=h.workspace_id),
-  (SELECT jsonb_agg(r ORDER BY relation_id,row_key) FROM followup_rows_0277 r
-    WHERE workspace_id IN (SELECT other_org_id FROM scope_0275 UNION ALL SELECT workspace_id FROM personal_controls_0277 c JOIN scope_0275 s ON s.owner_id=c.actor_id)),
-  (SELECT jsonb_agg(r ORDER BY relation_id,row_key) FROM contact_roles_0281 r JOIN scope_0275 s ON s.other_org_id=r.workspace_id),
-  (SELECT jsonb_agg(p ORDER BY source_id) FROM app_data.contact_location_provenance p JOIN app_data.contacts c USING(contact_id)
-    JOIN scope_0275 s ON s.other_org_id=c.workspace_id),
-  (SELECT jsonb_agg(c ORDER BY release_request_id) FROM app_private.management_report_release_request_claims c
-    WHERE EXISTS (SELECT FROM history_0275 h JOIN scope_0275 s ON s.other_org_id=h.workspace_id
-      WHERE c.release_request_id=h.row_id AND h.kind IN ('attempt','replacement','week','opt_in','zone')))
-) AS history;
-CREATE TEMP TABLE surviving_before_0281 AS TABLE surviving_0281;
-
-CREATE TEMP TABLE expected_claims_0281 AS
-SELECT h.row_id AS request_id,CASE h.kind
-  WHEN 'attempt' THEN (CASE WHEN h.family='consent' THEN 'follow_up_consent_ratio' ELSE h.family END)||'_management_report_snapshot_release'
-  WHEN 'replacement' THEN CASE WHEN h.family='channel' THEN 'management-report-snapshot-replacement-request'
-    ELSE (CASE WHEN h.family='consent' THEN 'follow_up_consent_ratio' ELSE h.family END)||'_management_report_snapshot_replacement' END
-  WHEN 'week' THEN (CASE WHEN h.family='consent' THEN 'follow_up_consent_ratio' ELSE h.family END)||'_management_report_week_v2_release'
-  WHEN 'opt_in' THEN 'management-follow-up-consent-opt-in-request'
-  WHEN 'zone' THEN 'project-reporting-time-zone-change-request' END AS claim_family
-FROM history_0275 h JOIN scope_0275 s ON s.org_id=h.workspace_id WHERE h.kind IN ('attempt','replacement','week','opt_in','zone');
+\ir cross_family_purge_inventory_0281.sql
 
 -- The proposal's contact feed FK is deferred only for the independent
 -- finalizer call; force it immediately before any final receipt check.
