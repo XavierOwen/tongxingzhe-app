@@ -1,3 +1,5 @@
+\if :{?combined_personal_0285}
+\else
 DO $baseline$
 DECLARE a record; saved jsonb:=(SELECT state FROM facts_before_0280);
 BEGIN
@@ -34,6 +36,7 @@ END
 $baseline$;
 
 SAVEPOINT candidate_0280;
+\endif
 CREATE TEMP TABLE merge_clearance_keys_0280(relation_id oid,row_key jsonb,document jsonb NOT NULL,
   PRIMARY KEY(relation_id,row_key)) ON COMMIT DROP;
 CREATE TEMP TABLE bound_links_0280(contact_id text,revision_number integer,target_id uuid,document jsonb,
@@ -311,6 +314,8 @@ BEGIN
 END
 $clear$;
 
+\if :{?combined_personal_0285}
+\else
 -- Existing 0227 lock order, workspace and project locks, and 0224 merge
 -- fence (NOWAIT) are acquired before the temporary candidate is called.
 DO $hook$
@@ -328,3 +333,4 @@ BEGIN
   THEN RAISE EXCEPTION '0280 workspace metadata drift'; END IF;
 END
 $hook$;
+\endif

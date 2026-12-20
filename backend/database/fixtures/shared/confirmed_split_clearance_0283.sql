@@ -60,12 +60,14 @@ FROM app_private.personal_merge_contact_resolution_requests_v1 r
 UNION ALL SELECT r.tableoid,r.generation_id,r.actor_app_user_id,r.request_id,r.workspace_id,r.project_id,to_jsonb(r)
 FROM app_private.personal_merge_project_relationship_resolution_requests_v1 r;
 
-CREATE FUNCTION pg_temp.clear_confirmed_split_0283(actor uuid,workspaces uuid[],projects uuid[]) RETURNS void LANGUAGE plpgsql AS $candidate$
+CREATE FUNCTION pg_temp.clear_confirmed_split_0283(actor uuid,workspaces uuid[],projects uuid[],
+  deferred_terminal_generations uuid[] DEFAULT ARRAY[]::uuid[]) RETURNS void LANGUAGE plpgsql AS $candidate$
 DECLARE targets uuid[]; generations uuid[]; item record; expected bigint; actual bigint;
 BEGIN
   targets:=ARRAY(SELECT promotion_target_id FROM app_data.promotion_targets WHERE workspace_id=ANY(workspaces));
   generations:=ARRAY(SELECT DISTINCT r.generation_id FROM generation_refs_0280 r
-    WHERE r.generation_id IS NOT NULL AND (r.actor_id=actor OR r.workspace_id=ANY(workspaces)
+    WHERE r.generation_id IS NOT NULL AND NOT r.generation_id=ANY(deferred_terminal_generations)
+      AND (r.actor_id=actor OR r.workspace_id=ANY(workspaces)
       OR r.project_id=ANY(projects) OR r.target_id=ANY(targets)));
 
   IF cardinality(generations)<>(SELECT count(*) FROM confirmed_generations_0283 WHERE generation_id=ANY(generations))
@@ -79,7 +81,8 @@ BEGIN
     OR EXISTS (SELECT FROM confirmation_requests_0283 r JOIN confirmed_generations_0283 g USING(generation_id)
       WHERE r.generation_id=ANY(generations) AND (r.actor_id,r.request_id) IS DISTINCT FROM (g.actor_id,g.request_id))
     OR EXISTS (SELECT FROM app_private.personal_target_expiry_dispatch_requests_v1 r
-      WHERE r.actor_app_user_id=actor OR r.workspace_id=ANY(workspaces) OR r.project_id=ANY(projects))
+      WHERE cardinality(deferred_terminal_generations)=0
+        AND (r.actor_app_user_id=actor OR r.workspace_id=ANY(workspaces) OR r.project_id=ANY(projects)))
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0283 unverified confirmed split'; END IF;
 
   -- Exact pending headers belong to the complete mixed application. Payloads
@@ -119,19 +122,21 @@ BEGIN
         AND r.contact_key=k.contact_identity_key AND r.actor_id=actor AND r.generation_id=ANY(generations) AND r.valid_source))
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0283 inconsistent split receipt scope'; END IF;
 
-  -- The actual preview receipt is still present in this bounded candidate.
-  -- Other account artifacts and unsupported generation states remain fenced.
+  -- The actual confirmed preview receipt is still present in this candidate.
+  -- In the joint fixture, only confirmed receipts are removed here; deferred
+  -- terminal activation/preview and dispatch chains undergo the original 0280
+  -- checks immediately afterwards in the same account-expiry transaction.
   IF EXISTS (SELECT FROM activation_proofs_0280 r WHERE r.generation_id=ANY(generations)
       AND (r.valid_source IS NOT TRUE OR NOT EXISTS (
         SELECT FROM app_private.personal_target_pair_preview_receipts p WHERE p.preview_id=r.preview_id)))
     OR EXISTS (SELECT FROM app_private.personal_target_pair_preview_receipts p
       WHERE (p.actor_app_user_id=actor OR p.workspace_id=ANY(workspaces) OR p.first_target_id=ANY(targets) OR p.second_target_id=ANY(targets))
-        AND NOT EXISTS (SELECT FROM activation_proofs_0280 r WHERE r.preview_id=p.preview_id AND r.generation_id=ANY(generations)
+        AND NOT EXISTS (SELECT FROM activation_proofs_0280 r WHERE r.preview_id=p.preview_id AND r.generation_id=ANY(generations||deferred_terminal_generations)
           AND r.actor_id=actor AND r.valid_source))
     OR EXISTS (SELECT FROM app_private.personal_target_merge_activation_audit_v1 e
       WHERE (e.actor_app_user_id=actor OR e.workspace_id=ANY(workspaces)) AND NOT EXISTS (
         SELECT FROM app_private.personal_target_merge_activation_requests_v1 a WHERE (a.actor_app_user_id,a.request_id,a.workspace_id)
-          =(e.actor_app_user_id,e.request_id,e.workspace_id) AND a.generation_id=ANY(generations)))
+          =(e.actor_app_user_id,e.request_id,e.workspace_id) AND a.generation_id=ANY(generations||deferred_terminal_generations)))
     OR EXISTS (SELECT FROM app_private.personal_target_pair_preview_audit_events e
       WHERE (e.actor_app_user_id=actor OR e.workspace_id=ANY(workspaces)) AND (e.actor_app_user_id<>actor OR NOT e.workspace_id=ANY(workspaces)))
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0283 inconsistent activation or preview source'; END IF;
@@ -252,6 +257,8 @@ BEGIN
 END
 $candidate$;
 
+\if :{?combined_personal_0285}
+\else
 DO $hook$
 DECLARE original pg_proc%ROWTYPE; revised text;
   anchor constant text:=$anchor$  IF EXISTS (SELECT FROM app_data.promotion_targets WHERE workspace_id=ANY(workspace_ids)
@@ -267,3 +274,4 @@ BEGIN
   THEN RAISE EXCEPTION '0283 workspace metadata changed'; END IF;
 END
 $hook$;
+\endif

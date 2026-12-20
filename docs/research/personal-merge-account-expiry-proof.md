@@ -81,3 +81,21 @@ psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v seed_0226_confirmed_split=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v check_0226_confirmed_split=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 同一账号的两类合并终态
+
+[0285](../../backend/database/fixtures/0285_combined_personal_merge_account_expiry.sql)在 A、B 两个个人空间分别生成 0280 的两个保留到期代次和一个普通对象，以及 0283 的一个混合 v2 确认代次。代次成员目标各不重叠。四个保留结束事件仍与结束前记录的合成清单一致，两份实际调度和两份确认证明同时有效。C 保持开放代次及未处置事实。
+
+现行 0227 拒绝 A 的空间期满。两个原限定候选单独处理 A 的联合历史也均拒绝。[联合候选](../../backend/database/fixtures/shared/combined_personal_clearance_0285.sql)在实际期满范围锁之后核对全部代次根、成员、账号、项目及空间，按原结束操作定位两类根，共享配对预览审计须先通过账号与空间的双向归属检查。先清除经原 0283 证明的混合确认历史，再核对其余代次范围与原保留到期范围完全一致，调用原 0280 核验并清除。原 0227 继续完成个人空间期满。
+
+四种来源错误以及最终空间删除故障均整批回滚。故意破坏保留调度的子请求会在混合确认清除完成后被原 0280 拒绝，两段历史及临时证明恢复。另一次实际 0113 全局清理提前删除两张保留到期代次的过期预览，同空间混合确认的预览和三条共享审计仍在，联合清除也通过。配对预览审计没有预览 ID，其逐条对应关系仍无法独立重建。
+
+成功后原期满凭据保留，A 的期满重放及 B 的同号调度、激活和确认重放保持全库业务行内容与行版本。C 的开放历史保留，合成账号行可以移除，整个候选的函数、触发器和数据随后回滚。当前 PG16、先生成实际合成历史再应用 0227 的库，以及原 0280、0283 单独定向回归均通过。跨代次复用同一目标、确认后业务修改和长期审计留存仍需相应证据与决定。
+
+```bash
+fixture=backend/database/fixtures/0285_combined_personal_merge_account_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 在可丢弃的旧库先使用以下 seed，再应用 0227 并执行 check。
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_combined_personal=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v check_0226_combined_personal=1 "$TEST_DATABASE_URL" -f "$fixture"
+```

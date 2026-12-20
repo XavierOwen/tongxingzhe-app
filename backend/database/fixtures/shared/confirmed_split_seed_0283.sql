@@ -1,10 +1,16 @@
 -- Caller owns the transaction. Two independent, fully confirmed personal merges.
 \set ON_ERROR_STOP on
+\if :{?combined_personal_0285}
 CREATE TEMP TABLE scope_0283 AS
-SELECT label,c.app_user_id,c.workspace_id,c.project_id,c.questionnaire_version_id,gen_random_uuid() AS cycle,subject
+SELECT *, 'https://synthetic-0280.example.test'::text AS issuer FROM scope_0280 WHERE label IN ('due','control');
+\else
+CREATE TEMP TABLE scope_0283 AS
+SELECT label,c.app_user_id,c.workspace_id,c.project_id,c.questionnaire_version_id,gen_random_uuid() AS cycle,subject,
+  'https://synthetic-0283.example.test'::text AS issuer
 FROM (SELECT label,'0283-'||label||'-'||gen_random_uuid()::text AS subject
   FROM (VALUES ('due'),('control')) v(label)) v
 CROSS JOIN LATERAL app_data.bootstrap_personal_context('https://synthetic-0283.example.test',v.subject) c;
+\endif
 INSERT INTO app_data.user_current_projects(app_user_id,project_id)
 SELECT app_user_id,project_id FROM scope_0283
 ON CONFLICT(app_user_id) DO UPDATE SET project_id=excluded.project_id;
@@ -24,13 +30,13 @@ DECLARE c record; first_id uuid; second_id uuid; preview uuid; activation uuid:=
   cp jsonb; pp jsonb; plan jsonb; cc jsonb; pc jsonb; ca jsonb; pa jsonb; ack jsonb; ended timestamptz;
 BEGIN
   FOR c IN SELECT * FROM scope_0283 ORDER BY label LOOP
-    PERFORM app_data.select_personal_project_context('https://synthetic-0283.example.test',c.subject,c.project_id);
+    PERFORM app_data.select_personal_project_context(c.issuer,c.subject,c.project_id);
     SELECT (target->>'target_id')::uuid INTO STRICT first_id FROM app_data.create_promotion_target(
       c.app_user_id,c.workspace_id,c.project_id,'person','0283 first','+1 312 555 0283',NULL,'0283-first');
     SELECT (target->>'target_id')::uuid INTO STRICT second_id FROM app_data.create_promotion_target(
       c.app_user_id,c.workspace_id,c.project_id,'person','0283 second','+1 312 555 0283',NULL,'0283-second');
     SELECT preview_id INTO STRICT preview FROM app_data.preview_personal_target_pair_v1(
-      'https://synthetic-0283.example.test',c.subject,c.project_id,first_id,second_id);
+      c.issuer,c.subject,c.project_id,first_id,second_id);
     generation:=app_private.activate_personal_target_merge_generation_v2(c.app_user_id,c.project_id,
       activation,preview,first_id,first_id,second_id,first_id);
 
