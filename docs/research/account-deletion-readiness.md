@@ -264,3 +264,7 @@ PostgreSQL 16 新库和带上述导入历史的 0226→0227 升级库均已验�
 | 导入、导出、预览和终态审计 | 用合成历史核对每类审计依赖及不可变约束，明确哪些结果仍需要保留规则 | [0261 导出](../../backend/database/fixtures/0261_personal_export_audit_expiry.sql)、[0262 导入](../../backend/database/fixtures/0262_personal_csv_import_expiry.sql)、[0278 非零凭据](personal-target-artifact-expiry-proof.md) |
 
 上述任务使用现有私有数据库和合成数据。持久留存决策、生产迁移与外部身份删除各自需要独立验收。
+
+## 成员自行退出、所有者转移与账号期满并发
+
+[自行退出验证](../../tool/verify_membership_self_leave_account_expiry_concurrency.sh) 和 [所有者转移验证](../../tool/verify_owner_transfer_account_expiry_concurrency.sh) 通过真实事务及 PostgreSQL 阻塞 PID、事务锁证明双向等待。0090 自行退出或 0098 唯一所有者 A 向有效 B 转移后，在同一事务请求 A 删除及推进合成期限。等待中的 0227 在提交后发现新增治理请求，按原范围合同返回 40001，再次取得范围后成功。反序中期满先持目标账号行，原退出或向已申请删除目标的转移等待后按 42501 拒绝，应用行及物理版本不变。实际原退出或转移请求在有效期间精确重放、期满凭据精确重放、原区间、独立组织和其他成员均核对。PG16 当前及真实 0226 历史升级至 0230 的定向验证通过，正式 runner 自动发现脚本。正式历史身份转换的跨事务锁序仍待独立验收。
