@@ -50,3 +50,21 @@ psql -X -v ON_ERROR_STOP=1 -v seed_0226_personal_artifacts=1 "$TEST_DATABASE_URL
 # 通过正式 runner 应用 0227 后复核。
 psql -X -v ON_ERROR_STOP=1 -v check_0226_personal_artifacts=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## CSV 导入对象的合并到期
+
+[0287](../../backend/database/fixtures/0287_artifact_merge_account_expiry.sql)用两个独立账号真实导入匹配对象，并分别生成过时确认、放弃预览和 PII 导出。随后在同一对已导入目标上实际生成配对预览、激活代次，并通过真实保留到期调度匿名化。原 CSV 确认仍能从原创建列表核验目标及账号归属。原调度和代次凭据亦有效，现行 0227 遇到这组共同依赖仍拒绝期满。
+
+[候选](../../backend/database/fixtures/shared/artifact_merge_clearance_0287.sql)沿用 0278 的完整来源校验，在原锁边界验证 CSV、导出及配对凭据，再保存其完整原行。配对审计没有目标或预览 ID，实验按账号、空间、原预览时间及实际匹配信号数四项核对，每组现存预览的数量不能超出对应审计数量。原 0113 已清理预览时仍可保留更多对应审计，因此无法据此建立逐条唯一关联。
+
+通过原 0280 核验及清除已结束代次时，共享的配对预览及审计同时清除。候选逐行比较其余操作凭据的内容和行版本，确认只消耗该共享范围，再调用原 0278 处理剩余私有依赖。提前清除配对凭据会丢失原激活来源，所以这两段必须在同一事务内依次完成。
+
+账号、项目、目标、预览有效期及配对审计时间五种不一致均拒绝，最后空间删除失败也恢复原导入、匿名化、合并及全部凭据。A 成功期满后四种原完成凭据仍可核验，B 的同号导入、激活及调度重放保持原结果，A 的期满重放无业务行版本变化，合成账号及候选结构回滚通过。PG16 当前库、先真实生成合成历史再应用 0227 的库及原 0278 独立定向回归均通过。导出数据的外部副本及审计长期留存仍须独立审定。
+
+```bash
+fixture=backend/database/fixtures/0287_artifact_merge_account_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_artifact_merge=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 可丢弃的已提交合成历史库应用0227之后。
+psql -X -v ON_ERROR_STOP=1 -v check_0226_artifact_merge=1 "$TEST_DATABASE_URL" -f "$fixture"
+```

@@ -1,3 +1,5 @@
+\if :{?combined_artifact_merge_0287}
+\else
 -- Establish the current boundary before changing the lab's routines.
 CREATE TEMP TABLE artifact_before_0278 AS TABLE artifact_rows_0278;
 DO $baseline$
@@ -51,6 +53,7 @@ $cleanup$;
 ROLLBACK TO cleanup_only_0278;
 
 SAVEPOINT candidate_0278;
+\endif
 CREATE TEMP TABLE clearance_keys_0278(relation_id oid,row_key jsonb,document jsonb NOT NULL,
   PRIMARY KEY(relation_id,row_key)) ON COMMIT DROP;
 
@@ -91,9 +94,8 @@ BEGIN
 END
 $guards$;
 
-CREATE FUNCTION pg_temp.clear_artifacts_0278(actor uuid,workspaces uuid[],projects uuid[],deadline timestamptz)
+CREATE FUNCTION pg_temp.validate_artifacts_0278(actor uuid,workspaces uuid[],projects uuid[],deadline timestamptz)
 RETURNS void LANGUAGE plpgsql AS $clear$
-DECLARE artifact regclass; expected integer; actual integer;
 BEGIN
   -- Both ends of the source must agree. A damaged row attached through
   -- another workspace, project, preview, claim, target or assignment must
@@ -105,6 +107,15 @@ BEGIN
       OR (r.project_id IS NOT NULL AND NOT r.project_id=ANY(projects)) OR r.valid_source IS NOT TRUE
       OR (r.kind IN ('csv_preview','pair_receipt') AND (r.document->>'expires_at_utc')::timestamptz>deadline)))
   THEN RAISE EXCEPTION USING ERRCODE='55000',MESSAGE='0278 inconsistent or unexpired personal artifact'; END IF;
+
+END
+$clear$;
+
+CREATE FUNCTION pg_temp.clear_artifacts_0278(actor uuid,workspaces uuid[],projects uuid[],deadline timestamptz)
+RETURNS void LANGUAGE plpgsql AS $clear$
+DECLARE artifact regclass; expected integer; actual integer;
+BEGIN
+  PERFORM pg_temp.validate_artifacts_0278(actor,workspaces,projects,deadline);
 
   INSERT INTO clearance_keys_0278
   SELECT relation_id,row_key,document FROM artifact_rows_0278
@@ -140,6 +151,8 @@ BEGIN
 END
 $clear$;
 
+\if :{?combined_artifact_merge_0287}
+\else
 -- Insert the lab-only candidate at the existing due-cycle, workspace,
 -- project and merge-fence lock boundary. 0227 keeps its real request and
 -- organization lock order and actual purge/completion checks.
@@ -159,3 +172,4 @@ BEGIN
   THEN RAISE EXCEPTION '0278 workspace metadata drift'; END IF;
 END
 $hook$;
+\endif
