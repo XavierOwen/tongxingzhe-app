@@ -99,3 +99,21 @@ psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v seed_0226_combined_personal=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v check_0226_combined_personal=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 三类直接拆分合同
+
+[0286](../../backend/database/fixtures/0286_direct_split_account_expiry.sql)在两个独立个人空间各使用现行入口结束三个代次。第一种通过 `end_known_source_personal_target_merge_generation_v1` 直接结束已知来源代次，第二种、第三种分别通过 `confirm_personal_merge_contact_resolutions_v1` 和 `confirm_personal_merge_project_relationship_resolutions_v1` 确认单一类别的未知事实。六个代次均包含真实非空已知来源清单。两个账号分别使用相同的三组激活及拆分请求号。
+
+[来源核验](../../backend/database/fixtures/shared/direct_split_sources_0286.sql)依据原结束事件、有效成员、非空现存清单及原激活证明定位每个代次。单类确认还须通过对应的原接触或项目关系证明，应用记录须关联正确的确认、原待分配事实及现存接触键或目标。直接已知来源结束没有待分配凭据。三类只接受各自适用的凭据组合；缺少原义务、混合确认来源或无关类别凭据须拒绝。现行 0227 对真实历史仍拒绝。
+
+实验复用 0283 的逐行清除保护及外键顺序，在候选中按三个直接合同的证明替换临时来源视图。七种来源故障、直接无授权删除原结束记录和最后空间删除故障均被拒绝。成功后 A 的三代次、相关个人事实及私有凭据清除，原期满凭据保留，B 的三类实际确认及同号激活重放保持原数据和行版本。移除 A 的合成账号及最终结构回滚通过。
+
+当前 PG16 和先实际提交上述六代次再应用 0227 的升级库均通过。直接确认后的业务修改、原预览已清理及审计长期留存仍待审定。该夹具的临时证明视图只适用于三个直接合同，综合混合 v2 的候选需同时核对各合同的来源。
+
+```bash
+fixture=backend/database/fixtures/0286_direct_split_account_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_direct_split=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 可丢弃的已提交合成历史库应用0227之后。
+psql -X -v ON_ERROR_STOP=1 -v check_0226_direct_split=1 "$TEST_DATABASE_URL" -f "$fixture"
+```
