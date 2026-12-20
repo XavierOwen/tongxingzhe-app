@@ -135,3 +135,9 @@ psql -X -v ON_ERROR_STOP=1 -v seed_0226_reused_target=1 "$TEST_DATABASE_URL" -f 
 # 可丢弃的已提交合成历史库应用0227之后。
 psql -X -v ON_ERROR_STOP=1 -v check_0226_reused_target=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 混合确认后复用目标
+
+[0290](../../backend/database/fixtures/0290_mixed_reused_target_account_expiry.sql) 在真实混合显式进入确认后重新激活其中一个目标，写入已知接触并直接结束第二代。A、B 的原混合证明和十项清单保持有效。C 在第二代实际更新项目关系，修订 3 进至 4，原混合证明失效而第二代直接证明仍有效。
+
+两类单合同及 0285 的不重叠条件拒绝共同根。临时联合来源按真实 mixed/direct 合同分类，一次调用原 0283 清除完整代次和共享关系依赖。错指同对象的代次、缺失进入 origin、失效证明均整批拒绝，最后工作区删除故障恢复全库。A 的期满及 B 同号激活、两种拆分重放保持行内容及版本，C 历史不变，结构随事务回滚。PG16 当前库和真实 0226→0227 升级均通过。结论限于原证明均有效的 mixed/direct 两代，保留到期组合及后续业务修改的留存待审定。
