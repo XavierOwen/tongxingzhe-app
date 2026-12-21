@@ -211,3 +211,7 @@ psql -X -v ON_ERROR_STOP=1 -v seed_0030_pretrusted_report=1 "$TEST_DATABASE_URL"
 psql -X -v ON_ERROR_STOP=1 -v prepare_0084_pretrusted_report=1 "$TEST_DATABASE_URL" -f "$fixture"
 psql -X -v ON_ERROR_STOP=1 -v check_0030_pretrusted_report=1 "$TEST_DATABASE_URL" -f "$fixture"
 ```
+
+## 组织先终结后的存续报告身份转换
+
+[0299](../../backend/database/fixtures/0299_purge_then_report_identity_transition.sql) 使用 0275/0276 的实际两组织报告及成员来源。第一组织先由原 0109 完成独立终结，旧发布请求按原合同返回 22023 且无写入。随后原 0227 完成账号期满，候选仅为剩余组织产生随机键，按原联合报告来源检查转换其历史角色。错误来源及末步故障整批恢复，原期满完成凭据精确重放，其他作者继续实际发布，第二组织随后独立 0109 成功。列、约束、触发器、函数及业务数据随候选完全回滚。PG16 当前和先提交实际合成报告历史再应用 0227 的旧库通过。长期留存与正式身份转换仍待审定。
