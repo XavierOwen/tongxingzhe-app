@@ -159,3 +159,19 @@ psql -X -v ON_ERROR_STOP=1 -v check_0226_reused_target=1 "$TEST_DATABASE_URL" -f
 [0295](../../backend/database/fixtures/0295_three_merge_contract_artifacts_account_expiry.sql) 在两个独立账号各以实际 CSV 导入创建两个对象并完成单类接触确认，另生成混合 v2 显式进入代次及实际保留调度结束代次。三代成员互不重叠；四份确认和两份终态证明均有效。第三账号保留开放代次和真实待分配事实。
 
 原 0227 及各单独候选拒绝。临时组合复用 0290 的混合/直接来源、0285 两段清除及 0287/0278 操作凭据校验。先核对共同根及 CSV 原来源，清除代次与共享配对凭据后比较其他操作凭据及行版本，再调用原 0278 完成操作凭据清除，导入对象由实际 0224 处理。跨账号 CSV 归属、配对审计、缺失直接确认或混合进入来源、错误终态调度子请求及最后工作区故障均整批恢复。A 期满及四份原完成凭据、B 同号导入和三代业务重放保持行版本，C 开放历史不变，合成账号与结构回滚通过。PG16 当前及真实 0226→0227 升级通过。范围限于有独立来源证明的三终态与原导入凭据，长期留存政策待审定。
+
+## 部分成功的保留调度及后续重试
+
+[0300](../../backend/database/fixtures/0300_partial_retention_dispatch_account_expiry.sql) 复用 0280 的真实个人对象、已知来源和两类待分配事实。A 的同一实际调度包含一个成功代次、一个失败代次及一个跳过的普通对象。沿用 0131 的合成触发故障，限定抑制一个原接触清除凭据，使该代次返回 `integrity_failure / 55000`，目标、分配和原待分配载荷及其行版本保持。另一个成功代次使合成普通目标的到期时间后移，实际调度返回 `not_due`。独立账号 B 使用同一请求号，三单元全部成功。
+
+首次调度后，实际 0227 拒绝清除，原 0280 候选也因开放代次拒绝。去掉故障后，新父请求真实完成原失败代次。普通对象到期后，另一个新父请求真实完成其匿名化。原父子回执仍有效，三次原请求精确重放且无行版本写入。此时 A 所有目标均已匿名化，代次、激活、分配和待分配清除来源均可核验。实际 0227 仍拒绝，严格 0280 候选因保留的原失败和跳过单元返回 `0280 inconsistent dispatch source`。两次期满试验均整批恢复，B 的同号原回执和业务保持。候选结构和试验数据随事务回滚。
+
+当前 PG16、实际 0226 初始调度提交后升级 0227、原 0131 和 0280 定向回归均通过。后续成功证明原未完成事实得到处理，旧父子回执仍描述原执行结果。此实验保留原拒绝边界，旧失败及跳过回执的长期处置仍待审定。
+
+```bash
+fixture=backend/database/fixtures/0300_partial_retention_dispatch_account_expiry.sql
+psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -f "$fixture"
+# 在可丢弃的 0226 合成库提交原历史，之后按正式 runner 应用 0227。
+psql -X -v ON_ERROR_STOP=1 -v seed_0226_partial_dispatch=1 "$TEST_DATABASE_URL" -f "$fixture"
+psql -X -v ON_ERROR_STOP=1 -v check_0226_partial_dispatch=1 "$TEST_DATABASE_URL" -f "$fixture"
+```
