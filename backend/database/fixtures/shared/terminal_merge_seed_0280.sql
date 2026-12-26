@@ -51,7 +51,9 @@ BEGIN
     END LOOP;
     IF c.label<>'open' THEN
       SELECT (target->>'target_id')::uuid INTO STRICT ordinary FROM app_data.create_promotion_target(
-        c.app_user_id,c.workspace_id,c.project_id,'person','0280 ordinary',NULL,NULL,'0280-ordinary');
+        c.app_user_id,c.workspace_id,c.project_id,'person','0280 ordinary',
+        CASE WHEN c.label='due' THEN nullif(current_setting('fixture_0280.ordinary_target_phone',true),'') END,
+        NULL,'0280-ordinary');
       INSERT INTO targets_0280 VALUES(c.label,ordinary,'person');
       SELECT first_target INTO STRICT person_id FROM merges_0280 WHERE label=c.label AND kind='person';
       SELECT first_target INTO STRICT institution_id FROM merges_0280 WHERE label=c.label AND kind='institution';
