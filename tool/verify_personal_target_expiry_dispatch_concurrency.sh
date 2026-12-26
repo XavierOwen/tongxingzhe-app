@@ -398,4 +398,73 @@ assert_true read-committed-terminal "SELECT unit_count=3 AND expired_count=3 AND
   FROM app_private.personal_target_expiry_dispatch_requests_v1 WHERE actor_app_user_id='$app_user_id' AND request_id='$request_id';"
 for isolation in 'REPEATABLE READ' SERIALIZABLE 'READ UNCOMMITTED'; do reject_isolation "$isolation" terminal-replay; done
 
+new_case failed-retry
+failed_target="$first_target"
+original_request="$request_id"
+original_sql="$dispatch_sql"
+# Suppress one real audit insert in this session only. The dispatch catches
+# the missing receipt and rolls back that unit while completing the other.
+run_psql --quiet --command="BEGIN;
+  CREATE FUNCTION pg_temp.suppress_retry_event() RETURNS trigger LANGUAGE plpgsql AS \$f\$
+  BEGIN IF NEW.promotion_target_id='$failed_target'::uuid THEN RETURN NULL; END IF; RETURN NEW; END \$f\$;
+  CREATE TRIGGER suppress_retry_event BEFORE INSERT ON app_data.promotion_target_retention_events
+    FOR EACH ROW EXECUTE FUNCTION pg_temp.suppress_retry_event();
+  $original_sql
+  DROP TRIGGER suppress_retry_event ON app_data.promotion_target_retention_events;
+  COMMIT;" >/dev/null
+assert_true original-failed "SELECT app_private.personal_target_expiry_dispatch_receipt_valid_v1('$app_user_id','$original_request')
+  AND EXISTS(SELECT FROM app_private.personal_target_expiry_dispatch_units_v1
+    WHERE actor_app_user_id='$app_user_id' AND request_id='$original_request' AND promotion_target_id='$failed_target' AND outcome='failed')
+  AND EXISTS(SELECT FROM app_data.promotion_targets WHERE promotion_target_id='$failed_target' AND status='active');"
+snapshot_sql="SELECT md5(jsonb_build_array(to_jsonb(r),r.ctid::text,r.xmin::text,
+  (SELECT jsonb_agg(jsonb_build_array(to_jsonb(u),u.ctid::text,u.xmin::text) ORDER BY unit_ordinal)
+   FROM app_private.personal_target_expiry_dispatch_units_v1 u
+   WHERE (u.actor_app_user_id,u.request_id)=(r.actor_app_user_id,r.request_id)))::text)
+  FROM app_private.personal_target_expiry_dispatch_requests_v1 r
+  WHERE actor_app_user_id='$app_user_id' AND request_id='$original_request';"
+original_snapshot="$(run_psql -At -c "$snapshot_sql")"
+[[ -n "$original_snapshot" ]] || { echo 'Missing original dispatch' >&2; exit 1; }
+
+units_query="SELECT 'target'::text unit_kind,'$failed_target'::uuid unit_id"
+target_units_query="SELECT '$failed_target'::uuid target_id,'target'::text unit_kind,'$failed_target'::uuid unit_id"
+request_id="$(new_uuid)"
+build_request
+first_retry="$dispatch_sql"
+first_request="$request_id"
+request_id="$(new_uuid)"
+build_request
+second_retry="$dispatch_sql"
+case_label=retry
+race_assertion=none
+wait_deadline=''
+start_holder "$first_retry"
+wait_for_holder "$ready_key"
+start_waiter "$second_retry"
+wait_for_exact_blocker "$waiter_app" "$holder_app" ''
+release_holder
+wait "$waiter_pid"
+waiter_pid=''
+assert_true retry-once "SELECT
+  (SELECT outcome FROM app_private.personal_target_expiry_dispatch_units_v1
+   WHERE actor_app_user_id='$app_user_id' AND request_id='$first_request')='expired'
+  AND (SELECT outcome FROM app_private.personal_target_expiry_dispatch_units_v1
+   WHERE actor_app_user_id='$app_user_id' AND request_id='$request_id')='skipped'
+  AND (SELECT count(*) FROM app_data.promotion_target_retention_events
+   WHERE promotion_target_id='$failed_target' AND event_type='anonymized')=1
+  AND app_private.personal_target_expiry_dispatch_receipt_valid_v1('$app_user_id','$first_request')
+  AND app_private.personal_target_expiry_dispatch_receipt_valid_v1('$app_user_id','$request_id');"
+[[ "$original_snapshot" == "$(run_psql -At -c "$snapshot_sql")" ]] || { echo 'Original failed receipt changed' >&2; exit 1; }
+first_snapshot_sql="${snapshot_sql//"$original_request"/"$first_request"}"
+second_snapshot_sql="${snapshot_sql//"$original_request"/"$request_id"}"
+first_snapshot="$(run_psql -At -c "$first_snapshot_sql")"
+second_snapshot="$(run_psql -At -c "$second_snapshot_sql")"
+[[ -n "$first_snapshot" && -n "$second_snapshot" ]] || { echo 'Missing retry receipt' >&2; exit 1; }
+saved="$(business_state)"
+run_psql -q -c "$original_sql" -c "$first_retry" -c "$dispatch_sql" >/dev/null
+[[ "$saved" == "$(business_state)" ]] || { echo 'Dispatch replay wrote rows' >&2; exit 1; }
+[[ "$first_snapshot" == "$(run_psql -At -c "$first_snapshot_sql")" &&
+   "$second_snapshot" == "$(run_psql -At -c "$second_snapshot_sql")" &&
+   "$original_snapshot" == "$(run_psql -At -c "$snapshot_sql")" ]] || { echo 'Replay changed receipt versions' >&2; exit 1; }
+echo 'Failed dispatch retry serialized: one expired, one skipped; original receipt and replay unchanged.'
+
 echo '0131 concurrency passed: fixed prelocks, writer ordering, infrastructure rollback and six non-READ-COMMITTED first-call/replay rejections.'
