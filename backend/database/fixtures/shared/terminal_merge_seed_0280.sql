@@ -100,6 +100,9 @@ END $seed$;
 UPDATE app_data.promotion_targets t SET created_at=clock_timestamp()-interval '14 months'
 FROM targets_0280 x WHERE t.promotion_target_id=x.target_id AND x.label IN ('due','control');
 
+\if :{?defer_dispatch_0300}
+-- 0300 uses these real inputs and the manifest capture with its own dispatch.
+\else
 DO $dispatch$
 DECLARE c record; request uuid:=gen_random_uuid(); result jsonb;
 BEGIN
@@ -117,3 +120,4 @@ BEGIN
 END $dispatch$;
 DROP TRIGGER capture_end_0280 ON app_private.personal_target_merge_end_events_v1;
 DROP FUNCTION pg_temp.capture_end_0280();
+\endif
