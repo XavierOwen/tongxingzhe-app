@@ -336,12 +336,6 @@ run_schema_suite() {
     --exit-on-error \
     /tmp/tongxingzhe.dump
 
-  echo '收集恢复库查询统计。'
-  # The PG16 archive does not include planner statistics. Refresh them before
-  # running the same SQL checks against the restored data.
-  docker exec "${restore_container_name}" psql \
-    -U postgres -d "${restore_database}" --no-psqlrc --set=ON_ERROR_STOP=1 --command='ANALYZE;'
-
   run_sql_files \
     "${restore_container_name}" \
     "${restore_database}" \
