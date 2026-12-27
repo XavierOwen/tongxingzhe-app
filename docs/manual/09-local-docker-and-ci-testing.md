@@ -3656,6 +3656,10 @@ gh run list --workflow CI --branch main --limit 5
 
 性能对照使用同一 synthetic dump、PostgreSQL 版本和完整业务 fixture，先重复原实现，再只替换快照实现。保存每次退出码、断言结果和耗时；只运行一次或同时删数据，不能说明提速来自哪项修改。统计信息或缓存也应单独对照，不能仅凭一般建议认定为原因。全量 Docker、精确 PR head CI、合并树核对及 main CI 仍分别留证，CI 总预算和 SQL／锁限时保持原值。
 
+完整入口将历史升级与空库验证放在各自的 PostgreSQL 容器中，两条流程可以同时运行。适配器先在独立容器安装并构建依赖，再共享空库容器的回环网络执行对账。并发脚本仍按文件名依次执行，将已提交的合成行一起备份。独立恢复先准备角色，再还原该备份并重跑检查和夹具。每个 SQL 文件使用自己的 psql 会话。
+
+比较 CI 日志时，按 `check`、`fixture`、`concurrency`、`restore check` 和 `restore fixture` 核对文件名及顺序。任一流程失败或收到中断时，入口停止仍在运行的流程，并按本轮 Docker 标签回收容器及工作卷。通过 `KEEP_POSTGRES_TEST_CONTAINER=1` 保留失败现场时，只保留该轮的数据库容器。
+
 ## 12. 提交前复制清单
 
 Flutter、Backend 和 PostgreSQL 都发生变化时，从仓库根目录依次执行：
