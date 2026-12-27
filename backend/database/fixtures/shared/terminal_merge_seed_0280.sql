@@ -1,8 +1,12 @@
 -- Caller owns the transaction. Synthetic personal merge, staging and expiry only.
+\if :{?supplied_scope_0280}
+-- An integrating fixture supplies the real owners' personal contexts and issuers.
+\else
 CREATE TEMP TABLE scope_0280 AS
 SELECT label,c.app_user_id,c.workspace_id,c.project_id,c.questionnaire_version_id,gen_random_uuid() AS cycle,label AS subject
 FROM (VALUES ('due'),('control'),('open')) labels(label)
 CROSS JOIN LATERAL app_data.bootstrap_personal_context('https://synthetic-0280.example.test',label) c;
+\endif
 CREATE TEMP TABLE merges_0280(label text,kind text,first_target uuid,second_target uuid,preview_id uuid,
   activation_request_id uuid,generation_id uuid,retained_id uuid,display_source uuid,phone_source uuid,email_source uuid);
 CREATE TEMP TABLE dispatch_0280(label text,request_id uuid,results jsonb);
@@ -31,11 +35,12 @@ CREATE TRIGGER capture_end_0280 BEFORE INSERT ON app_private.personal_target_mer
 FOR EACH ROW EXECUTE FUNCTION pg_temp.capture_end_0280();
 
 DO $seed$
-DECLARE c record; k text; first_id uuid; second_id uuid; ordinary uuid; preview uuid; generation uuid;
+DECLARE c record; issuer text; k text; first_id uuid; second_id uuid; ordinary uuid; preview uuid; generation uuid;
   activation uuid; contact text; code text; links jsonb; pending uuid; stage_request uuid; person_id uuid; institution_id uuid;
 BEGIN
   FOR c IN SELECT * FROM scope_0280 ORDER BY label LOOP
-    PERFORM app_data.select_personal_project_context('https://synthetic-0280.example.test',c.subject,c.project_id);
+    issuer:=coalesce(to_jsonb(c)->>'issuer','https://synthetic-0280.example.test');
+    PERFORM app_data.select_personal_project_context(issuer,c.subject,c.project_id);
     FOR k IN SELECT kind FROM activation_requests_0280 WHERE c.label<>'open' OR kind='person' ORDER BY kind LOOP
       SELECT (target->>'target_id')::uuid INTO STRICT first_id FROM app_data.create_promotion_target(
         c.app_user_id,c.workspace_id,c.project_id,k,'0280 first '||k,'+1 312 555 0280','first-0280@example.test','0280-'||k||'-first');
@@ -43,7 +48,7 @@ BEGIN
         c.app_user_id,c.workspace_id,c.project_id,k,'0280 second '||k,'+1 312 555 0280','second-0280@example.test','0280-'||k||'-second');
       INSERT INTO targets_0280 VALUES(c.label,first_id,k),(c.label,second_id,k);
       SELECT preview_id INTO STRICT preview FROM app_data.preview_personal_target_pair_v1(
-        'https://synthetic-0280.example.test',c.subject,c.project_id,first_id,second_id);
+        issuer,c.subject,c.project_id,first_id,second_id);
       SELECT request_id INTO STRICT activation FROM activation_requests_0280 WHERE kind=k;
       generation:=app_private.activate_personal_target_merge_generation_v2(c.app_user_id,c.project_id,
         activation,preview,first_id,first_id,second_id,first_id);
