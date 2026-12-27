@@ -221,41 +221,29 @@ run_migrations_for_url() {
 run_sql_files() {
   local target_container="$1"
   local database_name="$2"
-  local local_directory="$3"
-  local container_directory="$4"
-  local file_pattern="$5"
-  local label="$6"
-  local file_count=0
-  local source_file
-  local file_name
+  local container_directory="$3"
+  local file_pattern="$4"
+  local label="$5"
 
-  while IFS= read -r source_file; do
-    file_name="$(basename "${source_file}")"
-    echo "${label}：${file_name}"
-    docker exec \
-      --workdir /workspace \
-      "${target_container}" \
-      psql \
-      -U postgres \
-      -d "${database_name}" \
-      --no-psqlrc \
-      --set=ON_ERROR_STOP=1 \
-      --file "${container_directory}/${file_name}" \
-      >/dev/null
-    file_count=$((file_count + 1))
-  done < <(
-    find "${local_directory}" \
-      -maxdepth 1 \
-      -type f \
-      -name "${file_pattern}" \
-      -print \
-      | LC_ALL=C sort
-  )
-
-  if [[ "${file_count}" -eq 0 ]]; then
-    echo "没有找到 ${label} 文件：${local_directory}/${file_pattern}" >&2
-    exit 1
-  fi
+  # Keep a fresh psql session per file. Batch the Docker calls, not the SQL
+  # sessions, so roles, psql variables, and transactions stay file-scoped.
+  docker exec -i --workdir /workspace "${target_container}" \
+    bash -s -- "${database_name}" "${container_directory}" "${file_pattern}" "${label}" <<'SQL_SUITE'
+set -euo pipefail
+database_name="$1"
+directory="$2"
+pattern="$3"
+label="$4"
+files="$(find "${directory}" -maxdepth 1 -type f -name "${pattern}" -print | LC_ALL=C sort)"
+if [[ -z "${files}" ]]; then
+  echo "没有找到 ${label} 文件：${directory}/${pattern}" >&2
+  exit 1
+fi
+while IFS= read -r file; do
+  echo "${label}：${file##*/}"
+  psql -U postgres -d "${database_name}" --no-psqlrc --set=ON_ERROR_STOP=1 --file="${file}" </dev/null >/dev/null
+done <<< "${files}"
+SQL_SUITE
 }
 
 echo '验证 0038 会把已有 current 区域树迁移为冻结发布版本。'
@@ -15562,7 +15550,6 @@ echo '验证 schema、函数与最小权限。'
 run_sql_files \
   "${container_name}" \
   "${test_database}" \
-  "${repository_root}/backend/database/checks" \
   '/workspace/backend/database/checks' \
   'verify_*.sql' \
   'check'
@@ -15571,7 +15558,6 @@ echo '运行可回滚 synthetic fixture。'
 run_sql_files \
   "${container_name}" \
   "${test_database}" \
-  "${repository_root}/backend/database/fixtures" \
   '/workspace/backend/database/fixtures' \
   '[0-9][0-9][0-9][0-9]_*.sql' \
   'fixture'
@@ -15662,6 +15648,7 @@ echo '用独立数据库会话验证并发不变量。'
 # fixtures must use non-overlapping synthetic primary-key namespaces.
 while IFS= read -r concurrency_script; do
   tool_file="$(basename "${concurrency_script}")"
+  echo "concurrency：${tool_file}"
   docker exec \
     --env DATABASE_URL="${database_url}" \
     "${container_name}" \
@@ -15759,17 +15746,21 @@ docker exec "${restore_container_name}" pg_restore \
   --exit-on-error \
   /tmp/tongxingzhe.dump
 
+echo '收集恢复库查询统计。'
+# The PG16 archive does not include planner statistics. Refresh them before
+# running the same SQL checks against the restored data.
+docker exec "${restore_container_name}" psql \
+  -U postgres -d "${restore_database}" --no-psqlrc --set=ON_ERROR_STOP=1 --command='ANALYZE;'
+
 run_sql_files \
   "${restore_container_name}" \
   "${restore_database}" \
-  "${repository_root}/backend/database/checks" \
   '/workspace/backend/database/checks' \
   'verify_*.sql' \
   'restore check'
 run_sql_files \
   "${restore_container_name}" \
   "${restore_database}" \
-  "${repository_root}/backend/database/fixtures" \
   '/workspace/backend/database/fixtures' \
   '[0-9][0-9][0-9][0-9]_*.sql' \
   'restore fixture'
