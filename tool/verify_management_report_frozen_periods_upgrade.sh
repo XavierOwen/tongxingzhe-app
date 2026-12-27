@@ -56,7 +56,11 @@ fi
 
 echo "拉取固定官方 PostgreSQL 16.14：${legacy_image}"
 docker pull "${legacy_image}"
-docker run --detach --name "${legacy_container}" \
+legacy_run_options=(--network none)
+if [[ -n "${POSTGRES_TEST_DOCKER_LABEL:-}" ]]; then
+  legacy_run_options+=(--label "${POSTGRES_TEST_DOCKER_LABEL}")
+fi
+docker run --detach --name "${legacy_container}" "${legacy_run_options[@]}" \
   --cidfile "${temporary_directory}/legacy.cid" \
   --env POSTGRES_PASSWORD=postgres --env POSTGRES_DB="${database_name}" \
   "${legacy_image}" >/dev/null
