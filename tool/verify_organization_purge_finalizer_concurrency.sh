@@ -8,15 +8,30 @@ seed_file="${script_dir}/../backend/database/fixtures/shared/organization_purge_
 export PGOPTIONS="${PGOPTIONS:-} -c timezone=UTC -c statement_timeout=60000 -c lock_timeout=45000"
 psql_base=("${psql_command}" "${DATABASE_URL}" --no-psqlrc --set=ON_ERROR_STOP=1 --set=VERBOSITY=verbose)
 run_psql() { "${psql_base[@]}" "$@"; }
+run_psql_background() {
+  if [[ "${holder_fd_open}" == 1 ]]; then exec 3>&-; fi
+  exec "${psql_base[@]}" "$@"
+}
 temporary_directory="$(mktemp -d)"
 databases=()
-child_pids=()
+holder_fd_open=0
+first_pid=''
+second_pid=''
 cleanup() {
   local status=$? pid database
   trap - EXIT
-  for pid in "${child_pids[@]}"; do kill -TERM "${pid}" >/dev/null 2>&1 || true; done
-  for pid in "${child_pids[@]}"; do wait "${pid}" >/dev/null 2>&1 || true; done
-  for database in "${databases[@]}"; do
+  trap '' INT TERM
+  if [[ "${holder_fd_open}" == 1 ]]; then exec 3>&-; fi
+  for pid in "${first_pid}" "${second_pid}"; do
+    [[ -n "${pid}" ]] || continue
+    kill -TERM "${pid}" >/dev/null 2>&1 || true
+    kill -CONT "${pid}" >/dev/null 2>&1 || true
+  done
+  for pid in "${first_pid}" "${second_pid}"; do
+    if [[ -n "${pid}" ]]; then wait "${pid}" >/dev/null 2>&1 || true; fi
+  done
+  for database in "${databases[@]:-}"; do
+    [[ -n "${database}" ]] || continue
     if ! "${psql_command}" "${DATABASE_URL}" --no-psqlrc --set=ON_ERROR_STOP=1 \
       --quiet --command="DROP DATABASE IF EXISTS ${database} WITH (FORCE);"; then status=1; fi
   done
@@ -25,6 +40,8 @@ cleanup() {
   exit "${status}"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # A committed synthetic database allows genuine outer ROLLBACK, separately
 # committed failure state and races. Exact databases are removed even on failure.
@@ -44,15 +61,32 @@ wait_for_lock() {
   local application="$1" child_pid="$2" output="$3" waiting="$4" observed
   for _ in $(seq 1 100); do
     observed="$(run_psql --tuples-only --no-align --command="
-      SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
-        WHERE a.application_name='${application}' AND a.datname=current_database()
-          AND ${waiting});" | tr -d '[:space:]')"
-    [[ "${observed}" == t ]] && return
+      SELECT a.pid FROM pg_stat_activity a
+      WHERE a.application_name='${application}' AND a.datname=current_database()
+        AND ${waiting};" | tr -d '[:space:]')"
+    if [[ "${observed}" =~ ^[0-9]+$ ]]; then
+      observed_backend_pid="${observed}"
+      return
+    fi
     if ! kill -0 "${child_pid}" >/dev/null 2>&1; then sed -n '1,140p' "${output}" >&2; exit 1; fi
     sleep 0.05
   done
   sed -n '1,140p' "${output}" >&2
   echo "0109 未观察到 ${application} 的锁状态。" >&2
+  exit 1
+}
+
+wait_until_due() {
+  local due
+  for _ in $(seq 1 100); do
+    due="$(run_psql --tuples-only --no-align --command="
+      SELECT clock_timestamp() >= purge_after_utc
+      FROM app_private.organization_deletion_current
+      WHERE organization_workspace_id='${workspace}';" | tr -d '[:space:]')"
+    [[ "${due}" == t ]] && return
+    sleep 0.05
+  done
+  echo '0109 未观察到原组织删除期限届满。' >&2
   exit 1
 }
 
@@ -81,8 +115,9 @@ future_deadline() {
 
 run_race() {
   local label="$1" direction="$2" expected_state="$3" setup="$4"
-  local database="organization_0109_${label}_$$" first_sql second_sql first_pid second_pid first_status=0 second_status=0
+  local database="organization_0109_${label}_$$" first_sql second_sql first_status=0 second_status=0
   local first_output="${temporary_directory}/${label}-first.out" second_output="${temporary_directory}/${label}-second.out"
+  local holder_fifo="${temporary_directory}/${label}.fifo" first_backend_pid before_deadline=''
   databases+=("${database}")
   "${psql_command}" "${DATABASE_URL}" --no-psqlrc --set=ON_ERROR_STOP=1 --quiet \
     --command="CREATE DATABASE ${database} TEMPLATE ${seed_database};"
@@ -103,20 +138,44 @@ run_race() {
   if [[ "${direction}" == other_first ]]; then
     local swap_sql="${first_sql}"; first_sql="${second_sql}"; second_sql="${swap_sql}"
   fi
-  # The first session's transaction owns production locks; the session ready
-  # advisory lock only makes that fact observable without a timing assumption.
-  run_psql --quiet --command="SET application_name='0109-${label}-first'; BEGIN; ${first_sql}
-    SELECT pg_advisory_lock(hashtextextended('0109-ready:${label}',0)); SELECT pg_sleep(4); COMMIT;" >"${first_output}" 2>&1 &
-  first_pid=$!; child_pids+=("${first_pid}")
+  mkfifo "${holder_fifo}"
+  PGAPPNAME="0109-${label}-first" run_psql_background --quiet <"${holder_fifo}" >"${first_output}" 2>&1 &
+  first_pid=$!
+  exec 3>"${holder_fifo}"
+  holder_fd_open=1
+  printf "BEGIN; %s\nSELECT pg_advisory_lock(hashtextextended('0109-ready:%s',0));\n" "${first_sql}" "${label}" >&3
   wait_for_lock "0109-${label}-first" "${first_pid}" "${first_output}" \
     "EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid=a.pid AND l.locktype='advisory' AND l.granted AND l.objsubid=1
       AND l.classid::bigint=((hashtextextended('0109-ready:${label}',0)>>32)&4294967295)
       AND l.objid::bigint=(hashtextextended('0109-ready:${label}',0)&4294967295))"
-  run_psql --quiet --command="SET application_name='0109-${label}-second'; BEGIN; ${second_sql} COMMIT;" >"${second_output}" 2>&1 &
-  second_pid=$!; child_pids+=("${second_pid}")
-  wait_for_lock "0109-${label}-second" "${second_pid}" "${second_output}" "a.wait_event_type='Lock'"
+  first_backend_pid="${observed_backend_pid}"
+  if [[ "${setup}" != expired ]]; then
+    before_deadline="AND EXISTS (
+      SELECT 1 FROM pg_locks waiting
+      JOIN app_private.organization_deletion_current attempt
+        ON attempt.organization_workspace_id='${workspace}'
+      WHERE waiting.pid=a.pid AND NOT waiting.granted
+        AND waiting.waitstart < attempt.purge_after_utc
+    )"
+  fi
+  PGAPPNAME="0109-${label}-second" run_psql_background --quiet --command="BEGIN; ${second_sql} COMMIT;" >"${second_output}" 2>&1 &
+  second_pid=$!
+  wait_for_lock "0109-${label}-second" "${second_pid}" "${second_output}" \
+    "a.wait_event_type='Lock' AND ${first_backend_pid}=ANY(pg_blocking_pids(a.pid)) ${before_deadline}"
+  echo "0109 ${label} PostgreSQL waiter=${observed_backend_pid} blocker=${first_backend_pid}"
+  # Where the first operation used a live deletion, check the original
+  # deadline from the observer before allowing the blocked finalizer to run.
+  if [[ "${setup}" != expired ]]; then
+    wait_until_due
+    echo "0109 ${label} 阻塞持续至原数据库截止。"
+  fi
+  printf '%s\n' 'COMMIT;' >&3
+  exec 3>&-
+  holder_fd_open=0
   wait "${first_pid}" || first_status=$?
+  first_pid=''
   wait "${second_pid}" || second_status=$?
+  second_pid=''
   if [[ "${first_status}" -ne 0 ]] \
     || { [[ "${expected_state}" == success ]] && [[ "${second_status}" -ne 0 ]]; } \
     || { [[ "${expected_state}" != success ]] && { [[ "${second_status}" -eq 0 ]] || ! grep -Fq "${expected_state}:" "${second_output}"; }; }; then
