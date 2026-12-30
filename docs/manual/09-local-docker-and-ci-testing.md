@@ -3642,6 +3642,8 @@ bash -n tool/verify_organization_shareable_join_link_concurrency.sh
 
 三处受控 delayed-launch 回归与 forced-waiter-failure cleanup 是本地测试调度证据。完整 Docker 和精确 head CI 另保留 checksum、业务断言及独立 restore；不改 product writer、migration、fixture 或权限，不证明生产身份、部署或真实故障发生率。
 
+组织到期（0105）、组织终结（0109）和当前城市报告替代（6CB）的持锁会话也通过 FIFO 接收提交指令。控制脚本先核对同一数据库中指定会话的阻塞关系。0105 与 0109 的跨截止用例还检查 PostgreSQL 记录的锁等待开始时间早于原截止，再观察数据库时钟到期后放行。0109 继续在各自的克隆库内执行八场竞争，随后验证外层回滚与重试。
+
 ### 11.4 独立恢复后的 fixture 明显变慢
 
 先区分 `pg_restore` 命令和恢复后的 check／fixture。日志中 `restore fixture` 的开始标记到下一标记可以帮助定位慢例，不能把整个恢复验证阶段都算作 `pg_restore` 耗时。查看 main 的 CI 时指定 workflow，避免把 keepalive 等其他任务当作验证结果：

@@ -17,123 +17,185 @@ fi
 
 export PGOPTIONS="${PGOPTIONS:-} -c statement_timeout=30000 -c lock_timeout=15000"
 
-run_psql() {
-  "${psql_command}" "${DATABASE_URL}" \
-    --no-psqlrc \
-    --set=ON_ERROR_STOP=1 \
-    "$@"
+# Wrappers must exec the actual client, or terminate and reap it on TERM.
+# A wrapper must not start clients after it exits.
+psql_base=(
+  "${psql_command}"
+  "${DATABASE_URL}"
+  --no-psqlrc
+  --set=ON_ERROR_STOP=1
+)
+
+holder_fd=''
+run_psql() (
+  if [[ -n "${holder_fd}" ]]; then exec 3>&-; fi
+  "${psql_base[@]}" "$@"
+)
+
+run_psql_background() {
+  if [[ -n "${holder_fd}" ]]; then exec 3>&-; fi
+  exec "${psql_base[@]}" "$@"
 }
 
 temporary_directory="$(mktemp -d)"
-race_first_pid=''
-race_second_pid=''
-replacement_first_pid=''
-replacement_revoke_pid=''
-revoke_first_pid=''
-revoke_replacement_pid=''
-release_claim_first_pid=''
-release_claim_replacement_pid=''
-replacement_claim_first_pid=''
-replacement_claim_release_pid=''
+child_pids=()
+application_prefix="6cb-$$-${temporary_directory##*/}"
+holder_application="${application_prefix}-holder"
+waiter_application="${application_prefix}-waiter"
+observed_pg_pid=''
 
 cleanup() {
-  for pid in \
-    "${race_first_pid}" "${race_second_pid}" \
-    "${replacement_first_pid}" "${replacement_revoke_pid}" \
-    "${revoke_first_pid}" "${revoke_replacement_pid}" \
-    "${release_claim_first_pid}" "${release_claim_replacement_pid}" \
-    "${replacement_claim_first_pid}" "${replacement_claim_release_pid}"; do
+  local pid
+  # EOF closes the holder's transaction first. Children never inherit this FD.
+  if [[ -n "${holder_fd}" ]]; then exec 3>&-; holder_fd=''; fi
+  # Each owned job is an actual client or a wrapper that terminates/reaps on TERM.
+  for pid in "${child_pids[@]:-}"; do
     if [[ -n "${pid}" ]] && kill -0 "${pid}" >/dev/null 2>&1; then
-      kill "${pid}" >/dev/null 2>&1 || true
+      kill -TERM "${pid}" >/dev/null 2>&1 || true
+      kill -CONT "${pid}" >/dev/null 2>&1 || true
     fi
+  done
+  for pid in "${child_pids[@]:-}"; do
     if [[ -n "${pid}" ]]; then
       wait "${pid}" >/dev/null 2>&1 || true
     fi
   done
-  rm -f "${temporary_directory}"/*.out
+  # Scan after client jobs exit; wrappers must not start clients after exit.
+  # Terminate only this invocation's uniquely named sessions in this database.
+  run_psql --quiet --command="
+    SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE datname = current_database() AND pid <> pg_backend_pid()
+      AND application_name IN ('${holder_application}', '${waiter_application}');
+  " >/dev/null 2>&1 || true
+  rm -f "${temporary_directory}"/*.out "${temporary_directory}"/*.fifo
   rmdir "${temporary_directory}"
 }
 trap cleanup EXIT
 
 wait_for_lock_holder() {
-  local lock_name="$1"
-  local first_pid="$2"
-  local first_output="$3"
-  local probe
-
+  local lock_name="$1" holder_pid="$2" holder_output="$3" application_name="$4" probe
   for _ in $(seq 1 100); do
     probe="$(run_psql --tuples-only --no-align --command="
-      WITH lock_probe AS (
-        SELECT pg_try_advisory_lock(
-          hashtextextended('${lock_name}', 0)
-        ) AS acquired
-      )
-      SELECT CASE
-        WHEN acquired THEN NOT pg_advisory_unlock(
-          hashtextextended('${lock_name}', 0)
-        )
-        ELSE true
-      END
-      FROM lock_probe;
+      SELECT activity.pid FROM pg_stat_activity AS activity
+      JOIN pg_locks AS lock_row ON lock_row.pid = activity.pid
+      WHERE activity.datname = current_database() AND activity.application_name = '${application_name}'
+        AND lock_row.locktype = 'advisory' AND lock_row.granted
+        AND lock_row.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        AND lock_row.classid::bigint = ((hashtextextended('${lock_name}', 0) >> 32) & 4294967295)
+        AND lock_row.objid::bigint = (hashtextextended('${lock_name}', 0) & 4294967295)
+        AND lock_row.objsubid = 1;
     " | tr -d '[:space:]')"
-    if [[ "${probe}" == 't' ]]; then
+    if [[ "${probe}" =~ ^[0-9]+$ ]]; then
+      observed_pg_pid="${probe}"
+      echo "${application_name}: PostgreSQL PID ${probe}, exact ready lock ${lock_name}"
       return
+    fi
+    if ! kill -0 "${holder_pid}" >/dev/null 2>&1; then
+      echo "并发持锁会话过早退出：${lock_name}" >&2
+      sed -n '1,160p' "${holder_output}" >&2
+      exit 1
     fi
     sleep 0.1
   done
-
-  kill "${first_pid}" >/dev/null 2>&1 || true
-  wait "${first_pid}" >/dev/null 2>&1 || true
   echo "没有观察到并发 ready lock：${lock_name}" >&2
-  sed -n '1,160p' "${first_output}" >&2
+  sed -n '1,160p' "${holder_output}" >&2
   exit 1
 }
 
-wait_for_lock_waiter() {
-  local lock_name="$1"
-  local waiting_pid="$2"
-  local waiting_output="$3"
-  local waiting
+wait_for_session() {
+  local application_name="$1" process_pid="$2" output="$3" probe
+  for _ in $(seq 1 100); do
+    probe="$(run_psql --tuples-only --no-align --command="
+      SELECT pid FROM pg_stat_activity
+      WHERE datname = current_database() AND application_name = '${application_name}';
+    " | tr -d '[:space:]')"
+    if [[ "${probe}" =~ ^[0-9]+$ ]]; then observed_pg_pid="${probe}"; return; fi
+    if ! kill -0 "${process_pid}" >/dev/null 2>&1; then
+      echo "并发等待会话过早退出：${application_name}" >&2
+      sed -n '1,160p' "${output}" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+  echo "没有观察到指定 PostgreSQL 会话：${application_name}" >&2
+  sed -n '1,160p' "${output}" >&2
+  exit 1
+}
 
+wait_for_advisory_waiter() {
+  local lock_name="$1" waiter_pid="$2" waiter_output="$3" application_name="$4" waiter_pg_pid="$5" holder_pg_pid="$6" waiting
   for _ in $(seq 1 100); do
     waiting="$(run_psql --tuples-only --no-align --command="
       WITH lock_key AS (
         SELECT
-          ((hashtextextended('${lock_name}', 0) >> 32)
-            & 4294967295)::bigint AS classid,
-          (hashtextextended('${lock_name}', 0)
-            & 4294967295)::bigint AS objid,
-          (SELECT oid FROM pg_database
-            WHERE datname = current_database()) AS database_id
+          ((hashtextextended('${lock_name}', 0) >> 32) & 4294967295)::bigint AS classid,
+          (hashtextextended('${lock_name}', 0) & 4294967295)::bigint AS objid,
+          (SELECT oid FROM pg_database WHERE datname = current_database()) AS database_id
       )
       SELECT EXISTS (
-        SELECT 1
-        FROM pg_locks AS lock_row
-        CROSS JOIN lock_key
+        SELECT 1 FROM pg_locks AS lock_row CROSS JOIN lock_key
+        JOIN pg_stat_activity AS activity ON activity.pid = lock_row.pid
         WHERE lock_row.locktype = 'advisory'
           AND NOT lock_row.granted
           AND lock_row.database = lock_key.database_id
           AND lock_row.classid::bigint = lock_key.classid
           AND lock_row.objid::bigint = lock_key.objid
           AND lock_row.objsubid = 1
+          AND activity.application_name = '${application_name}' AND activity.pid = ${waiter_pg_pid}
+          AND ${holder_pg_pid} = ANY(pg_blocking_pids(activity.pid))
+          AND EXISTS (SELECT 1 FROM pg_locks AS held
+            WHERE held.pid = ${holder_pg_pid} AND held.granted AND held.locktype = 'advisory'
+              AND held.database = lock_row.database AND held.classid = lock_row.classid
+              AND held.objid = lock_row.objid AND held.objsubid = lock_row.objsubid)
       );
     " | tr -d '[:space:]')"
     if [[ "${waiting}" == 't' ]]; then
+      echo "${application_name}: PostgreSQL PID ${waiter_pg_pid}, exact ${lock_name}, blocker PID ${holder_pg_pid}"
       return
     fi
-    if ! kill -0 "${waiting_pid}" >/dev/null 2>&1; then
-      echo '并发等待会话过早退出。' >&2
-      sed -n '1,160p' "${waiting_output}" >&2
+    if ! kill -0 "${waiter_pid}" >/dev/null 2>&1; then
+      echo "并发等待会话过早退出：${lock_name}" >&2
+      sed -n '1,160p' "${waiter_output}" >&2
       exit 1
     fi
     sleep 0.1
   done
-
-  kill "${waiting_pid}" >/dev/null 2>&1 || true
-  wait "${waiting_pid}" >/dev/null 2>&1 || true
   echo "没有观察到并发等待 lock：${lock_name}" >&2
-  sed -n '1,160p' "${waiting_output}" >&2
+  sed -n '1,160p' "${waiter_output}" >&2
   exit 1
+}
+
+# The holder reads SQL from a FIFO, keeping its transaction open until the
+# exact waiter is observed. Only the parent owns FD 3; clients close it.
+start_holder() {
+  local ready_lock="$1" output="$2" sql="$3"
+  mkfifo "${temporary_directory}/holder.fifo"
+  PGAPPNAME="${holder_application}" run_psql_background --quiet \
+    <"${temporary_directory}/holder.fifo" >"${output}" 2>&1 &
+  holder_pid=$!
+  child_pids+=("${holder_pid}")
+  exec 3>"${temporary_directory}/holder.fifo"
+  holder_fd='3'
+  printf '%s\n' "${sql}
+    SELECT pg_advisory_lock(hashtextextended('${ready_lock}', 0));" >&"${holder_fd}"
+  wait_for_lock_holder "${ready_lock}" "${holder_pid}" "${output}" "${holder_application}"
+  holder_pg_pid="${observed_pg_pid}"
+}
+
+release_holder() {
+  local ready_lock="$1" after_commit="${2:-}"
+  printf '%s\n' "COMMIT; ${after_commit}
+    SELECT pg_advisory_unlock(hashtextextended('${ready_lock}', 0));" >&"${holder_fd}"
+  exec 3>&-
+  holder_fd=''
+  rm -f "${temporary_directory}/holder.fifo"
+}
+
+wait_for_holder_waiter() {
+  local lock_name="$1" waiter_pid="$2" output="$3"
+  wait_for_session "${waiter_application}" "${waiter_pid}" "${output}"
+  wait_for_advisory_waiter "${lock_name}" "${waiter_pid}" "${output}" \
+    "${waiter_application}" "${observed_pg_pid}" "${holder_pg_pid}"
 }
 
 lineage_prefix='management-current-city-snapshot-replacement-lineage'
@@ -563,7 +625,7 @@ race_second_output="${temporary_directory}/race-second.out"
 race_ready_lock='6cb-concurrency-race-ready'
 
 echo '验证同一 active head 的两个 replacement 请求只提交一个。'
-run_psql --quiet --command="
+start_holder "${race_ready_lock}" "${race_first_output}" "
   BEGIN;
   SELECT pg_advisory_lock(hashtextextended('${lineage_lock_name}', 0));
   SELECT app_private.declare_management_current_city_snapshot_replacement_v1(
@@ -572,16 +634,10 @@ run_psql --quiet --command="
     '6cbca000-0000-4000-8000-000000000001'::uuid,
     '6cbca000-0000-4000-8000-000000000002'::uuid, 'contact_revision'
   );
-  SELECT pg_advisory_lock(hashtextextended('${race_ready_lock}', 0));
-  SELECT pg_sleep(3);
-  COMMIT;
-  SELECT pg_advisory_unlock(hashtextextended('${lineage_lock_name}', 0));
-  SELECT pg_advisory_unlock(hashtextextended('${race_ready_lock}', 0));
-" >"${race_first_output}" 2>&1 &
-race_first_pid=$!
-wait_for_lock_holder "${race_ready_lock}" "${race_first_pid}" "${race_first_output}"
+"
+race_first_pid=${holder_pid}
 
-run_psql --quiet --command="
+PGAPPNAME="${waiter_application}" run_psql_background --quiet --command="
   SELECT app_private.declare_management_current_city_snapshot_replacement_v1(
     '6cbcd000-0000-4000-8000-000000000002'::uuid,
     '${replacement_user_two}'::uuid, '${replacement_project}'::uuid,
@@ -590,12 +646,15 @@ run_psql --quiet --command="
   );
 " >"${race_second_output}" 2>&1 &
 race_second_pid=$!
-wait_for_lock_waiter "${lineage_lock_name}" "${race_second_pid}" "${race_second_output}"
+child_pids+=("${race_second_pid}")
+wait_for_holder_waiter "${lineage_lock_name}" "${race_second_pid}" "${race_second_output}"
+release_holder "${race_ready_lock}" "SELECT pg_advisory_unlock(hashtextextended('${lineage_lock_name}', 0));"
 
 race_first_status=0
 race_second_status=0
 wait "${race_first_pid}" || race_first_status=$?
 wait "${race_second_pid}" || race_second_status=$?
+child_pids=()
 if [[ "${race_first_status}" -ne 0 || "${race_second_status}" -eq 0 ]]; then
   echo "同一 current-city active head 并发 replacement 结果错误：first=${race_first_status}, second=${race_second_status}" >&2
   sed -n '1,160p' "${race_first_output}" >&2
@@ -631,7 +690,7 @@ replacement_revoke_output="${temporary_directory}/replacement-revoke.out"
 replacement_ready_lock='6cb-concurrency-replacement-first-ready'
 replacement_lineage_two="${lineage_lock_name}"
 
-run_psql --quiet --command="
+start_holder "${replacement_ready_lock}" "${replacement_first_output}" "
   BEGIN;
   SELECT pg_advisory_lock(hashtextextended('${replacement_lineage_two}', 0));
   SELECT app_private.declare_management_current_city_snapshot_replacement_v1(
@@ -640,16 +699,10 @@ run_psql --quiet --command="
     '6cbca000-0000-4000-8000-000000000004'::uuid,
     '6cbca000-0000-4000-8000-000000000005'::uuid, 'contact_revision'
   );
-  SELECT pg_advisory_lock(hashtextextended('${replacement_ready_lock}', 0));
-  SELECT pg_sleep(3);
-  COMMIT;
-  SELECT pg_advisory_unlock(hashtextextended('${replacement_lineage_two}', 0));
-  SELECT pg_advisory_unlock(hashtextextended('${replacement_ready_lock}', 0));
-" >"${replacement_first_output}" 2>&1 &
-replacement_first_pid=$!
-wait_for_lock_holder "${replacement_ready_lock}" "${replacement_first_pid}" "${replacement_first_output}"
+"
+replacement_first_pid=${holder_pid}
 
-run_psql --quiet --command="
+PGAPPNAME="${waiter_application}" run_psql_background --quiet --command="
   BEGIN;
   SELECT pg_advisory_xact_lock(hashtextextended('${organization_lock_one}', 0));
   SELECT pg_advisory_xact_lock(hashtextextended('${project_lock_one}', 0));
@@ -660,12 +713,15 @@ run_psql --quiet --command="
   COMMIT;
 " >"${replacement_revoke_output}" 2>&1 &
 replacement_revoke_pid=$!
-wait_for_lock_waiter "${organization_lock_one}" "${replacement_revoke_pid}" "${replacement_revoke_output}"
+child_pids+=("${replacement_revoke_pid}")
+wait_for_holder_waiter "${organization_lock_one}" "${replacement_revoke_pid}" "${replacement_revoke_output}"
+release_holder "${replacement_ready_lock}" "SELECT pg_advisory_unlock(hashtextextended('${replacement_lineage_two}', 0));"
 
 replacement_first_status=0
 replacement_revoke_status=0
 wait "${replacement_first_pid}" || replacement_first_status=$?
 wait "${replacement_revoke_pid}" || replacement_revoke_status=$?
+child_pids=()
 if [[ "${replacement_first_status}" -ne 0 || "${replacement_revoke_status}" -ne 0 ]]; then
   echo "current-city replacement-first 锁顺序失败：replacement=${replacement_first_status}, revoke=${replacement_revoke_status}" >&2
   sed -n '1,160p' "${replacement_first_output}" >&2
@@ -691,7 +747,7 @@ revoke_first_output="${temporary_directory}/revoke-first.out"
 revoke_replacement_output="${temporary_directory}/revoke-replacement.out"
 revoke_ready_lock='6cb-concurrency-revoke-first-ready'
 
-run_psql --quiet --command="
+start_holder "${revoke_ready_lock}" "${revoke_first_output}" "
   BEGIN;
   SELECT pg_advisory_xact_lock(hashtextextended('${organization_lock_two}', 0));
   SELECT pg_advisory_xact_lock(hashtextextended('${project_lock_two}', 0));
@@ -699,15 +755,10 @@ run_psql --quiet --command="
   UPDATE app_data.management_report_capability_grants
   SET inactive_from_utc = clock_timestamp()
   WHERE capability_grant_id = '${replacement_capability_two}'::uuid;
-  SELECT pg_advisory_lock(hashtextextended('${revoke_ready_lock}', 0));
-  SELECT pg_sleep(3);
-  COMMIT;
-  SELECT pg_advisory_unlock(hashtextextended('${revoke_ready_lock}', 0));
-" >"${revoke_first_output}" 2>&1 &
-revoke_first_pid=$!
-wait_for_lock_holder "${revoke_ready_lock}" "${revoke_first_pid}" "${revoke_first_output}"
+"
+revoke_first_pid=${holder_pid}
 
-run_psql --quiet --command="
+PGAPPNAME="${waiter_application}" run_psql_background --quiet --command="
   SELECT app_private.declare_management_current_city_snapshot_replacement_v1(
     '6cbcd000-0000-4000-8000-000000000006'::uuid,
     '${replacement_user_two}'::uuid, '${replacement_project}'::uuid,
@@ -716,12 +767,15 @@ run_psql --quiet --command="
   );
 " >"${revoke_replacement_output}" 2>&1 &
 revoke_replacement_pid=$!
-wait_for_lock_waiter "${organization_lock_two}" "${revoke_replacement_pid}" "${revoke_replacement_output}"
+child_pids+=("${revoke_replacement_pid}")
+wait_for_holder_waiter "${organization_lock_two}" "${revoke_replacement_pid}" "${revoke_replacement_output}"
+release_holder "${revoke_ready_lock}"
 
 revoke_first_status=0
 revoke_replacement_status=0
 wait "${revoke_first_pid}" || revoke_first_status=$?
 wait "${revoke_replacement_pid}" || revoke_replacement_status=$?
+child_pids=()
 if [[ "${revoke_first_status}" -ne 0 || "${revoke_replacement_status}" -eq 0 ]]; then
   echo "current-city revoke-first 锁顺序失败：revoke=${revoke_first_status}, replacement=${revoke_replacement_status}" >&2
   sed -n '1,160p' "${revoke_first_output}" >&2
@@ -772,7 +826,7 @@ release_claim_first_output="${temporary_directory}/release-claim-first.out"
 release_claim_replacement_output="${temporary_directory}/release-claim-replacement.out"
 
 echo '验证 release-first：replacement 等待同一 request lock 后失败关闭。'
-run_psql --quiet --command="
+start_holder "${release_claim_ready}" "${release_claim_first_output}" "
   BEGIN;
   SELECT pg_advisory_xact_lock(hashtextextended('${release_claim_lock}', 0));
   SELECT app_private.release_management_current_city_report_snapshot_v1(
@@ -780,17 +834,10 @@ run_psql --quiet --command="
     '${replacement_user_two}'::uuid, '${replacement_project}'::uuid,
     'contact_sessions_by_current_city_two_periods', 1
   );
-  SELECT pg_advisory_lock(hashtextextended('${release_claim_ready}', 0));
-  SELECT pg_sleep(5);
-  COMMIT;
-  SELECT pg_advisory_unlock(hashtextextended('${release_claim_ready}', 0));
-" >"${release_claim_first_output}" 2>&1 &
-release_claim_first_pid=$!
-wait_for_lock_holder \
-  "${release_claim_ready}" "${release_claim_first_pid}" \
-  "${release_claim_first_output}"
+"
+release_claim_first_pid=${holder_pid}
 
-run_psql --quiet --command="
+PGAPPNAME="${waiter_application}" run_psql_background --quiet --command="
   SELECT app_private.declare_management_current_city_snapshot_replacement_v1(
     '${release_claim_request}'::uuid,
     '${replacement_user_one}'::uuid, '${replacement_project}'::uuid,
@@ -800,14 +847,17 @@ run_psql --quiet --command="
   );
 " >"${release_claim_replacement_output}" 2>&1 &
 release_claim_replacement_pid=$!
-wait_for_lock_waiter \
+child_pids+=("${release_claim_replacement_pid}")
+wait_for_holder_waiter \
   "${release_claim_lock}" "${release_claim_replacement_pid}" \
   "${release_claim_replacement_output}"
+release_holder "${release_claim_ready}"
 
 release_claim_first_status=0
 release_claim_replacement_status=0
 wait "${release_claim_first_pid}" || release_claim_first_status=$?
 wait "${release_claim_replacement_pid}" || release_claim_replacement_status=$?
+child_pids=()
 if [[ "${release_claim_first_status}" -ne 0 \
   || "${release_claim_replacement_status}" -eq 0 ]]; then
   echo "release-first request claim 互斥失败：release=${release_claim_first_status}, replacement=${release_claim_replacement_status}" >&2
@@ -846,7 +896,7 @@ replacement_claim_first_output="${temporary_directory}/replacement-claim-first.o
 replacement_claim_release_output="${temporary_directory}/replacement-claim-release.out"
 
 echo '验证 replacement-first：release 等待同一 request lock 后失败关闭。'
-run_psql --quiet --command="
+start_holder "${replacement_claim_ready}" "${replacement_claim_first_output}" "
   BEGIN;
   SELECT pg_advisory_xact_lock(
     hashtextextended('${replacement_claim_lock}', 0)
@@ -858,17 +908,10 @@ run_psql --quiet --command="
     '6cbca000-0000-4000-8000-000000000007'::uuid,
     'late_accepted_data'
   );
-  SELECT pg_advisory_lock(hashtextextended('${replacement_claim_ready}', 0));
-  SELECT pg_sleep(5);
-  COMMIT;
-  SELECT pg_advisory_unlock(hashtextextended('${replacement_claim_ready}', 0));
-" >"${replacement_claim_first_output}" 2>&1 &
-replacement_claim_first_pid=$!
-wait_for_lock_holder \
-  "${replacement_claim_ready}" "${replacement_claim_first_pid}" \
-  "${replacement_claim_first_output}"
+"
+replacement_claim_first_pid=${holder_pid}
 
-run_psql --quiet --command="
+PGAPPNAME="${waiter_application}" run_psql_background --quiet --command="
   SELECT app_private.release_management_current_city_report_snapshot_v1(
     '${replacement_claim_request}'::uuid,
     '${replacement_user_two}'::uuid, '${replacement_project}'::uuid,
@@ -876,14 +919,17 @@ run_psql --quiet --command="
   );
 " >"${replacement_claim_release_output}" 2>&1 &
 replacement_claim_release_pid=$!
-wait_for_lock_waiter \
+child_pids+=("${replacement_claim_release_pid}")
+wait_for_holder_waiter \
   "${replacement_claim_lock}" "${replacement_claim_release_pid}" \
   "${replacement_claim_release_output}"
+release_holder "${replacement_claim_ready}"
 
 replacement_claim_first_status=0
 replacement_claim_release_status=0
 wait "${replacement_claim_first_pid}" || replacement_claim_first_status=$?
 wait "${replacement_claim_release_pid}" || replacement_claim_release_status=$?
+child_pids=()
 if [[ "${replacement_claim_first_status}" -ne 0 \
   || "${replacement_claim_release_status}" -eq 0 ]]; then
   echo "replacement-first request claim 互斥失败：replacement=${replacement_claim_first_status}, release=${replacement_claim_release_status}" >&2
